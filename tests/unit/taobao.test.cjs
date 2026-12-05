@@ -235,3 +235,14 @@ test('원화 결제액은 있는데 환율을 모르면 위안 결제액에서 �
   assert.strictEqual(s.spent.KRW, undefined);                     // 환율이 없으니 원화로 섞지 않고
   assert.strictEqual(s.spent.CNY, 200);                           // 위안 기준 순결제액
 });
+
+test('사이트 어댑터 표: 저장 키·URL·통계 옵션을 사이트별로 고른다', () => {
+  const { ali, taobao } = AES.SITES;
+  assert.deepStrictEqual(ali.keys, { orders: 'orders', settings: 'settings', counts: 'counts', notify: 'notifyState' });
+  assert.deepStrictEqual(taobao.keys, { orders: 'tb_orders', settings: 'tb_settings', counts: 'tb_counts', notify: 'tb_notifyState' });
+  assert.strictEqual(ali.detailUrl('123', { lastOrigin: 'https://ko.aliexpress.com' }), 'https://ko.aliexpress.com/p/order/detail.html?orderId=123');
+  assert.strictEqual(ali.listUrl(), 'https://www.aliexpress.com/p/order/index.html');
+  assert.strictEqual(taobao.detailUrl('456'), 'https://trade.taobao.com/trade/detail/trade_order_detail.htm?biz_order_id=456');
+  assert.deepStrictEqual(ali.statsOptions({ usdRate: 1300 }, {}, { since: '2026-01-01' }), AES.statsOptions({ usdRate: 1300 }, { since: '2026-01-01' }));
+  assert.deepStrictEqual(taobao.statsOptions({ cnyRate: 190 }, {}), T.statsOptionsFor({ cnyRate: 190 }, {}));
+});

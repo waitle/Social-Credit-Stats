@@ -59,18 +59,12 @@
         "lib/extract.js",
         "lib/stats.js",
         "lib/taobao.js",
-        "content/site.js",
         "content/base.js",
-        "content/format.js",
-        "content/health.js",
-        "content/collect.js",
         "content/fast.js",
         "content/details.js",
-        "content/detail-auto.js",
         "content/taobao.js",
         "content/translate.js",
         "content/ui.js",
-        "content/export.js",
         "content/main.js"
       ],
       "run_at": "document_idle"
