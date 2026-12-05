@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# 알리 주문 통계 - 제거 (자동 업데이트 예약 해제 + 설치 폴더 삭제)
-# 크롬에 등록된 확장은 chrome://extensions 에서 직접 "삭제" 하세요.
+# 알리 주문 통계 - 제거 (자동 업데이트 예약 해제 + 설치 폴더 삭제). 크롬의 확장은 chrome://extensions 에서 직접 삭제
 set -euo pipefail
 
-if [ "$(uname -s)" = "Darwin" ]; then DEF_HOME="$HOME/Library/Application Support/AliOrderStats"
-else DEF_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/ali-order-stats"; fi
-AOS_HOME="${AOS_HOME:-$DEF_HOME}"
+AOS_HOME="$(bash "$(dirname "$0")/update.sh" --home)"
 
 PLIST="$HOME/Library/LaunchAgents/com.aliorderstats.updater.plist"
 if [ -f "$PLIST" ]; then launchctl bootout "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || launchctl unload "$PLIST" >/dev/null 2>&1 || true; rm -f -- "$PLIST"; fi

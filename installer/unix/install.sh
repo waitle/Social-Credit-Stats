@@ -1,32 +1,21 @@
 #!/usr/bin/env bash
-# 알리 주문 통계 - 설치 프로그램 (macOS / Linux)
-#
-#   ./installer/unix/install.sh            저장소를 받은 폴더에서 실행
-#   ./installer/unix/install.sh --no-schedule   자동 업데이트 예약 없이 설치
-#
-# 1) 확장 파일을 고정된 설치 폴더로 복사 (경로가 바뀌지 않아야 크롬이 계속 같은 확장으로 인식)
-# 2) 6시간마다 GitHub 에서 새 버전을 받는 업데이터 예약 (macOS launchd / Linux systemd 사용자 타이머 또는 cron)
-# 3) 크롬 확장 프로그램 페이지를 열고, 설치 폴더 경로를 클립보드에 복사
+# 알리 주문 통계 - 설치 (macOS / Linux). 사용: ./installer/unix/install.sh [--no-schedule]
+# 설치 폴더 계산·버전 비교·파일 교체는 update.sh 가 맡고, 여기서는 6시간 예약과 크롬 등록 안내만 한다.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_EXT="$(cd "$HERE/../.." && pwd)/aliexpress-stats"
-SCHEDULE=1
-[ "${1:-}" = "--no-schedule" ] && SCHEDULE=0
-
-if [ "$(uname -s)" = "Darwin" ]; then OS=mac; DEF_HOME="$HOME/Library/Application Support/AliOrderStats"
-else OS=linux; DEF_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/ali-order-stats"; fi
-export AOS_HOME="${AOS_HOME:-$DEF_HOME}"
+export AOS_HOME; AOS_HOME="$(bash "$HERE/update.sh" --home)"
 mkdir -p "$AOS_HOME"
 cp "$HERE/update.sh" "$HERE/uninstall.sh" "$AOS_HOME/"
 chmod +x "$AOS_HOME/update.sh" "$AOS_HOME/uninstall.sh"
 
 echo "▶ 확장 설치: $AOS_HOME/extension"
-if [ -f "$REPO_EXT/manifest.json" ]; then AOS_SOURCE="$REPO_EXT" "$AOS_HOME/update.sh" --force
-else "$AOS_HOME/update.sh" --force; fi
+[ -f "$REPO_EXT/manifest.json" ] && export AOS_SOURCE="$REPO_EXT"
+"$AOS_HOME/update.sh" --force
 
-if [ "$SCHEDULE" -eq 1 ]; then
-  if [ "$OS" = mac ]; then
+if [ "${1:-}" != "--no-schedule" ]; then
+  if [ "$(uname -s)" = Darwin ]; then
     PLIST="$HOME/Library/LaunchAgents/com.aliorderstats.updater.plist"
     mkdir -p "$(dirname "$PLIST")"
     cat > "$PLIST" <<EOF
@@ -62,14 +51,11 @@ fi
 
 EXT="$AOS_HOME/extension"
 COPIED=""
-for c in pbcopy wl-copy xclip xsel; do
-  if command -v "$c" >/dev/null 2>&1; then
-    case "$c" in xclip) printf '%s' "$EXT" | xclip -selection clipboard ;; xsel) printf '%s' "$EXT" | xsel -b ;; *) printf '%s' "$EXT" | "$c" ;; esac
-    COPIED=" (클립보드에 복사됨)"; break
-  fi
+for c in pbcopy wl-copy "xclip -selection clipboard" "xsel -b"; do
+  if command -v "${c%% *}" >/dev/null 2>&1 && printf '%s' "$EXT" | $c; then COPIED=" (클립보드에 복사됨)"; break; fi
 done
 
-if [ "$OS" = mac ]; then open -a "Google Chrome" "chrome://extensions" >/dev/null 2>&1 || true
+if [ "$(uname -s)" = Darwin ]; then open -a "Google Chrome" "chrome://extensions" >/dev/null 2>&1 || true
 else for b in google-chrome google-chrome-stable chromium chromium-browser; do command -v "$b" >/dev/null 2>&1 && { "$b" chrome://extensions >/dev/null 2>&1 & break; }; done; fi
 
 cat <<EOF
