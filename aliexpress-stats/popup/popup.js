@@ -22,7 +22,7 @@ function view(S, { stats: s, orders, settings }) {
   if (s.protectSoon.length) h += card('red', '구매자 보호 기간 임박', s.protectSoon.length + '건', s.protectSoon.slice(0, 3).map((p) => line(url(p.orderId), p.title, p.daysLeft <= 0 ? '오늘 종료' : 'D-' + p.daysLeft)).join(''));
   if (s.customs && s.customs.count) h += card('amber', `${tb ? '한국 직배송 관세' : '관세 면세'} 한도 $${s.customs.limit} 주의`, s.customs.count + '건');
   h += `<div class="grid">${kpi('총 결제액', esc(moneyMap(s.spent, s.primary)), 'sm')}${kpi('배송 대기·진행', so.pending_ship + so.shipping + '건')}${kpi('경고', warns + '건', warns ? 'red' : '')}</div>`;
-  h += `<div class="muted small note">배송 전 ${so.pending_ship} · 배송 중 ${so.shipping} · 환불 진행 ${s.refundCount.processing}</div>`;
+  h += `<div class="muted small note">배송 전 ${so.pending_ship} · 배송 중 ${so.shipping}${tb ? '' : ` · 7일 내 도착 ${new Set(s.inProgress.filter((x) => x.daysLeft != null && x.daysLeft <= 7).map((x) => x.orderId)).size}`} · 환불 진행 ${s.refundCount.processing}</div>`;
   if (s.refundCount.processing) {
     const est = s.refunds.some((r) => r.state === 'processing' && r.estimated) ? '약 ' : '';
     h += card('', '잔여 환불 예정 금액', `<span class="muted">${s.refundCount.processing}건</span>`, `<div class="big">${est}${esc(moneyMap(s.refundSum.processing, s.primary))}</div>`);
