@@ -35,9 +35,18 @@
   const TICKET_RE = /항공권|항공편|비행기\s*표|탑승권|기차표|열차표|승차권|버스표|입장권|전자\s*티켓|e-?ticket|air\s*ticket|flight|airfare|airline|boarding\s*pass|티켓|\bticket/i;
   const TICKET_ACCESSORY_RE = /홀더|케이스|커버|스티커|클립|지갑|파일|holder|case|cover|sticker|clip|wallet|pouch|organizer|printer|프린터|용지|paper|roll|롤/i;
   const TOPUP_RE = /补差价|补运费|补邮费|补款|差价链接|运费链接|邮费链接|差价专用|补拍/, NO_TITLE = '(상품명 확인 불가)';
-  const isTicket = (title) => TICKET_RE.test(String(title || '')) && !TICKET_ACCESSORY_RE.test(String(title || ''));
-  const qtyOf = (it) => (it && TOPUP_RE.test(String(it.title || '')) ? 1 : (it && it.qty) || 1),
-    categorize = (title) => pickRe(CATEGORIES, String(title || ''), '기타');
+  const categorize = (title) => pickRe(CATEGORIES, String(title || ''), '기타');
+  // 상품명에서만 정해지는 값은 상품명별로 한 번만 계산한다 (화면을 그릴 때마다 전체 주문을 다시 집계하므로)
+  const titleInfo = new Map();
+  function infoOf(title) {
+    const t = String(title || '');
+    let x = titleInfo.get(t);
+    if (!x) titleInfo.set(t, x = { category: categorize(t), ticket: TICKET_RE.test(t) && !TICKET_ACCESSORY_RE.test(t),
+      topup: TOPUP_RE.test(t), rateKey: t.toLowerCase().replace(/\s+/g, '').slice(0, 40) });
+    return x;
+  }
+  const isTicket = (title) => infoOf(title).ticket;
+  const qtyOf = (it) => (it && it.qty && it.qty !== 1 && !infoOf(it.title).topup ? it.qty : 1);
   const STOP = new Set(('for with and the new hot sale pcs pc set high quality free shipping from style fashion women men woman man mini large small size color colour universal portable original official upgrade upgraded model type best premium super lot pack piece pieces unit units one two three each ' +
     '및 용 신상 새로운 인기 판매 무료 배송 세트 개 고품질 정품 공식 남성 여성 남자 여자 미니 대형 소형 휴대용 범용 업그레이드 스타일 패션 다양한').split(/\s+/));
   function topKeywords(titles, limit) {
@@ -90,7 +99,7 @@
   function estimateRates(ordersMap, primary) {   // 같은 상품이 다른 통화로 기록된 경우 환율 추정 (다른 통화 1단위 = primary 얼마)
     const its = Object.values(ordersMap || {}).flatMap((o) => o.items || [])
       .filter((it) => it.price && it.price.currency && it.price.amount > 0), ratios = {}, out = {};
-    const byTitle = groupBy(its, (it) => String(it.title || '').toLowerCase().replace(/\s+/g, '').slice(0, 40),
+    const byTitle = groupBy(its, (it) => infoOf(it.title).rateKey,
       () => ({}), (m, it) => (m[it.price.currency] = m[it.price.currency] || []).push(it.price.amount));
     for (const m of byTitle.values())
       if (m[primary])
@@ -103,11 +112,10 @@
   function computeStats(ordersMap, opts) {
     opts = opts || {};
     const now = opts.now || new Date(), co = opts.catOverrides || {};
-    let all = Object.values(ordersMap || {})
-      .map((o) => ({ ...o, cls: o.status && o.status !== 'unknown' ? o.status : classifyStatus(o.statusText) })),
-        refundOnly = [];
-    const active = (o) => o.cls === 'pending_ship' || o.cls === 'shipping',
-      cancelled = (o) => o.cls === 'cancelled' || o.cls === 'refund', first = (o) => (o.items || [])[0] || {};
+    let all = Object.values(ordersMap || {}), refundOnly = [];
+    const clsOf = (o) => (o.status && o.status !== 'unknown' ? o.status : classifyStatus(o.statusText));
+    const active = (o) => clsOf(o) === 'pending_ship' || clsOf(o) === 'shipping',
+      cancelled = (o) => clsOf(o) === 'cancelled' || clsOf(o) === 'refund', first = (o) => (o.items || [])[0] || {};
     const itemsBy = (o, refunded) => {
       const ks = o.refund && o.refund.partial ? new Set(o.refund.keys || []) : null;
       return ks ? (o.items || []).filter((it) => ks.has(AES.itemKey(it)) === refunded) : refunded ? [] : o.items || [];
@@ -134,8 +142,8 @@
 
     const statusOrders = { unpaid: 0, pending_ship: 0, shipping: 0, delivered: 0, cancelled: 0, refund: 0, event: 0,
       unknown: 0 };
-    for (const o of all) statusOrders[o.cls] = (statusOrders[o.cls] || 0) + 1;
-    const valid = all.filter((o) => !['cancelled', 'unpaid', 'refund', 'event'].includes(o.cls)), spent = {},
+    for (const o of all) statusOrders[clsOf(o)] = (statusOrders[clsOf(o)] || 0) + 1;
+    const valid = all.filter((o) => !['cancelled', 'unpaid', 'refund', 'event'].includes(clsOf(o))), spent = {},
       discount = {}, monthly = new Map(), purchases = [];
     let itemCount = 0, discountOrders = 0, primaryOrders = 0;
     for (const o of valid) {
@@ -173,7 +181,7 @@
       for (const it of items) {
         const catKey = AES.itemKey(it);
         purchases.push({ orderId: o.id, date: o.date, title: it.title, qty: qtyOf(it), price: it.price,
-          category: co[catKey] || categorize(it.title), catKey, catEdited: !!co[catKey], status: o.cls,
+          category: co[catKey] || infoOf(it.title).category, catKey, catEdited: !!co[catKey], status: clsOf(o),
             image: it.image, url: it.url });
       }
     }
@@ -184,7 +192,7 @@
 
     // 배송 현황(예상 도착일은 주문 상세 값만, 추정하지 않음). arrived: 주문은 "배송 중"인데 배송 조회의 마지막 이벤트가 배달 완료 → 수령 확인 전. "완료" 주문은 사용자가 확인한 것이라 넣지
     // 않는다
-    const arrived = (o) => o.cls === 'shipping'
+    const arrived = (o) => clsOf(o) === 'shipping'
       && !!(o.track
         && (o.track.delivered === true || (o.track.last && AES.DELIVERED_EVENT.test(o.track.last.text || ''))));
     const rowItems = (its) => (its.length ? its : [{ title: NO_TITLE, qty: 1 }]).filter((it) => !isTicket(it.title)),
@@ -199,7 +207,7 @@
               payment: o.payment || '', awaitingConfirm: true });
       else if (active(o)) for (const it of rowItems(itemsBy(o, false))) {   // 일부 환불된 상품은 뺀다
         const e = it.eta || o.eta, end = e ? fromISO(e.end) : null;
-        inProgress.push({ ...base(it), status: o.cls, statusText: o.statusText, orderDate: o.date,
+        inProgress.push({ ...base(it), status: clsOf(o), statusText: o.statusText, orderDate: o.date,
           etaStart: e ? e.start : null, etaEnd: e ? e.end : null, detailTried: !!o.detailAt,
           daysLeft: end
             ? Math.ceil((new Date(end.getFullYear(), end.getMonth(), end.getDate()) - new Date(now.getFullYear(),
@@ -222,7 +230,7 @@
       const partial = !!(o.refund && o.refund.partial);
       if (!cancelled(o) && !partial) continue;
       const st = o.refund && o.refund.state !== 'unknown' ? o.refund.state
-        : o.cls === 'refund' ? 'processing' : 'none', its = partial ? itemsBy(o, true) : o.items || [];
+        : clsOf(o) === 'refund' ? 'processing' : 'none', its = partial ? itemsBy(o, true) : o.items || [];
       const itemSum = its.reduce((s, it) => s + (it.price ? it.price.amount * qtyOf(it) : 0), 0),
         shown = o.refund && o.refund.amount ? o.refund.amount : null;
       // 환불 금액: ① 사이트가 표시한 환불 금액(또는 환불된 상품 금액) ② 실제 결제한 총 금액 ③ (둘 다 없을 때만) 상품 표시가 합계
@@ -275,12 +283,12 @@
       ...groupBy(all, (o) => o.store || null, (o) => ({ name: o.store, orders: 0, spend: 0, cancelled: 0 }),
         (st, o) => {
           if (cancelled(o)) st.cancelled++;
-          else if (o.cls !== 'unpaid' && o.cls !== 'event') { st.orders++; st.spend += convP(o.total) || 0; }
+          else if (clsOf(o) !== 'unpaid' && clsOf(o) !== 'event') { st.orders++; st.spend += convP(o.total) || 0; }
         }).values()].filter((x) => x.orders > 0).sort((a, b) => b.orders - a.orders || b.spend - a.spend).slice(0, 10);
 
     // 실제 배송 소요일: 배송 완료 시점이 기록된 주문
     const dayDiff = (a, b) => Math.round((fromISO(a) - fromISO(String(b).slice(0, 10))) / DAY);
-    const done = all.filter((o) => o.cls === 'delivered' && o.deliveredAt && o.date)
+    const done = all.filter((o) => clsOf(o) === 'delivered' && o.deliveredAt && o.date)
       .map((o) => ({ o, days: dayDiff(o.deliveredAt, o.date) })).filter((x) => x.days >= 0 && x.days < 200);
     const dDays = done.map((x) => x.days),
       etaDiff = done.filter(({ o }) => o.eta && o.eta.end)
@@ -290,7 +298,8 @@
       byStore: [...groupBy(done, ({ o }) => o.store || null, () => [], (b, x) => b.push(x.days))].filter(([, v]) =>
         v.length >= 2).map(([name, v]) => ({ name, n: v.length, avgDays: avg(v) })).sort((a, b) => b.n - a.n).slice(0,
           6) };
-    const keywords = topKeywords(purchases.map((p) => ({ title: p.title, qty: p.qty })), 20);
+    const inOrder = purchases.slice();   // 동점 키워드의 순서가 정렬 전 순서로 정해진다
+    let keywords = null;                 // 요약 탭에서만 쓰므로 읽을 때 센다
     purchases.sort(byDateDesc);
     return {
       primary, rates, estimatedRates: est, orderCount: valid.length, totalOrders: all.length, itemCount, primaryOrders,
@@ -299,7 +308,8 @@
         pendingItems: sumQty(inProgress.filter((r) => r.status === 'pending_ship')),
       shippingItems: sumQty(inProgress.filter((r) => r.status === 'shipping')),
         etaMissingOrders: [...new Set(inProgress.filter((r) => !r.etaEnd).map((r) => r.orderId))],
-      refunds, refundSum, refundCount, protectSoon, customs, stores, delivery, categories, keywords,
+      refunds, refundSum, refundCount, protectSoon, customs, stores, delivery, categories,
+      get keywords() { return keywords || (keywords = topKeywords(inOrder, 20)); },
       monthly: [...monthly.values()].sort((a, b) => cmp(a.month, b.month)), purchases
     };
   }

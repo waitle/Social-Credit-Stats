@@ -3,25 +3,30 @@
 const esc = (s) =>
   String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Intl 형식 객체는 만드는 비용이 커서(건당 수십 µs) 옵션별로 한 번만 만든다
+const cached = (make) => {
+  const m = new Map();
+  return (key) => { if (!m.has(key)) m.set(key, make(key)); return m.get(key); };
+};
+const currencyFmt = cached((currency) => new Intl.NumberFormat('ko-KR', { style: 'currency', currency }));
+const plainFmt = new Intl.NumberFormat('ko-KR');
 function money(amount, cur) {
   if (amount == null || !isFinite(amount)) return '-';
-  try {
-    return new Intl.NumberFormat('ko-KR', { style: 'currency', currency: cur || 'KRW' }).format(amount);
-  } catch (_) { return new Intl.NumberFormat('ko-KR').format(Math.round(amount)) + (cur ? ' ' + cur : ''); }
+  try { return currencyFmt(cur || 'KRW').format(amount); }
+  catch (_) { return plainFmt.format(Math.round(amount)) + (cur ? ' ' + cur : ''); }
 }
 const moneyMap = (m, primary) =>
   Object.entries(m || {}).filter(([, v]) => v)
     .sort((a, b) => (a[0] === primary ? -1 : b[0] === primary ? 1 : b[1] - a[1])).map(([c, v]) => money(v, c))
       .join(' + ') || '-';
 const thisYear = (d) => d.getFullYear() === new Date().getFullYear();
+const dayFmt = cached((withYear) => new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric',
+  weekday: 'short', ...(withYear ? { year: '2-digit' } : {}) }));
+const timeFmt = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
 function fmtDate(iso, withYear) {
   const d = AES.fromISO(iso);
   if (!d) return '-';
-  let s = d.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short',
-    ...(withYear || !thisYear(d) ? { year: '2-digit' } : {}) });
-  if (/T\d\d:\d\d/.test(iso))
-    s += ' ' + d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-  return s;
+  return dayFmt(!!withYear || !thisYear(d)).format(d) + (/T\d\d:\d\d/.test(iso) ? ' ' + timeFmt.format(d) : '');
 }
 const fmtShort = (iso) => {
   const d = AES.fromISO(iso);
