@@ -10,6 +10,7 @@
   section h2{margin:0 0 8px}
   .line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
   .line input[type=url],.line input[type=password]{flex:1;min-width:220px}
+  code{font-size:12px}
 </style>
 </head>
 <body>
@@ -18,19 +19,19 @@
 
 <section>
   <h2>알림</h2>
-  <label class="row"><input type="checkbox" data-key="settings.notify.delivered" data-def="true"> 배송 완료</label>
-  <label class="row"><input type="checkbox" data-key="settings.notify.eta" data-def="true"> 도착 예정일 변경</label>
-  <label class="row"><input type="checkbox" data-key="settings.notify.refund" data-def="true"> 환불 완료</label>
-  <label class="row"><input type="checkbox" data-key="settings.notify.protect" data-def="true"> 구매자 보호 기간 임박</label>
-  <label class="row"><input type="checkbox" data-key="settings.notify.customs" data-def="true"> 관세 면세 한도 주의</label>
+  <label class="row"><input type="checkbox" data-notify="delivered"> 배송 완료</label>
+  <label class="row"><input type="checkbox" data-notify="eta"> 도착 예정일 변경</label>
+  <label class="row"><input type="checkbox" data-notify="refund"> 환불 완료</label>
+  <label class="row"><input type="checkbox" data-notify="protect"> 구매자 보호 기간 임박</label>
+  <label class="row"><input type="checkbox" data-notify="customs"> 관세 면세 한도 주의</label>
 </section>
 
 <section>
   <h2>상품명 번역</h2>
   <div class="muted">크롬 내장 번역(기기 안에서 실행)으로 상품명을 한국어로 바꿔 보여 줍니다. 상품명은 외부로 전송되지 않습니다. 중국어·영어 상품명만 번역하고 한글은 그대로 둡니다.</div>
-  <label class="row"><input type="checkbox" id="trOn" data-key="trSettings.enabled"> 상품명 번역 사용</label>
+  <label class="row"><input type="checkbox" id="trOn"> 상품명 번역 사용</label>
   <div class="line">
-    <select id="trMode" data-key="trSettings.mode" data-def="replace">
+    <select id="trMode">
       <option value="replace">번역으로 바꿔 표시 (원문은 마우스를 올리면)</option>
       <option value="below">원문 아래에 번역 함께 표시</option>
     </select>
@@ -45,7 +46,7 @@
 <section>
   <h2>백그라운드 자동 갱신</h2>
   <div class="line">
-    <select id="bg" data-key="settings.bgRefreshHours" data-def="0" data-num>
+    <select id="bg">
       <option value="0">끔</option><option value="3">3시간마다</option><option value="6">6시간마다</option>
       <option value="12">12시간마다</option><option value="24">하루마다</option>
     </select>
@@ -59,7 +60,7 @@
   <h2>업데이트</h2>
   <div id="updInfo" class="muted"></div>
   <div class="line">
-    <input type="url" id="updSrc" data-key="settings.updateSource" placeholder="업데이트 확인 주소 (비우면 GitHub 기본값)">
+    <input type="url" id="updSrc" placeholder="업데이트 확인 주소 (비우면 GitHub 기본값)">
     <button class="b" id="updNow">지금 확인</button>
   </div>
   <div class="status" id="updStatus"></div>
@@ -68,10 +69,10 @@
 <section>
   <h2>중앙 서버</h2>
   <div class="line">
-    <input type="url" id="srv" data-key="settings.server.url">
+    <input type="url" id="srv" placeholder="https://social-credit.156048.xyz">
     <button class="b" id="srvTest">연결 확인</button>
   </div>
-  <label class="row"><input type="checkbox" id="tel" data-key="settings.server.telemetry"> 익명 상태 보고 (실패 사유 코드와 확장 버전만 전송)</label>
+  <label class="row"><input type="checkbox" id="tel"> 익명 상태 보고 (실패 사유 코드와 확장 버전만 전송)</label>
   <div class="status" id="srvStatus"></div>
 </section>
 

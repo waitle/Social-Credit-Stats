@@ -147,22 +147,6 @@
   const CAPTCHA_RE = /USER_VALIDATE|RGV587|PUNISH|X5SEC|NOCAPTCHA|CAPTCHA|SLIDE_|被挤爆|滑动|验证/i,
     isCaptcha = (text) => CAPTCHA_RE.test(String(text || ''));
   const DEFAULT_SERVER = 'https://social-credit.156048.xyz';
-  // 사이트 어댑터: 사이트별 차이(저장 키, 주문 목록·상세 URL, 통계 옵션, 주문 통화)를 한 표에 둔다. 각 화면은 site 분기 대신 AES.SITES[site] 를 참조
-  const aliOrigin = (settings) => (settings && settings.lastOrigin) || 'https://www.aliexpress.com',
-    q = encodeURIComponent;
-  const SITES = {
-    ali: { id: 'ali', name: '알리', prefix: '',
-      keys: { orders: 'orders', settings: 'settings', counts: 'counts', notify: 'notifyState' }, currency: null,
-      listUrl: (settings) => `${aliOrigin(settings)}/p/order/index.html`,
-        detailUrl: (id, settings) => `${aliOrigin(settings)}/p/order/detail.html?orderId=${q(id)}`,
-      statsOptions: (settings, orders, extra) => AES.statsOptions(settings, extra) },
-    taobao: { id: 'taobao', name: '타오바오', prefix: 'tb_',
-      keys: { orders: 'tb_orders', settings: 'tb_settings', counts: 'tb_counts', notify: 'tb_notifyState' },
-        currency: 'CNY',
-      listUrl: () => 'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
-        detailUrl: (id) => `https://trade.taobao.com/trade/detail/trade_order_detail.htm?biz_order_id=${q(id)}`,
-      statsOptions: (settings, orders, extra) => AES.taobao.statsOptionsFor(settings, orders, extra) }
-  };
   function applyRemoteConfig(cfg) {
     const compile = (arr) =>
       (Array.isArray(arr) ? arr : []).slice(0, 20).filter((x) => typeof x === 'string' && x.length <= 200)
@@ -233,7 +217,7 @@
     return res;
   }
 
-  Object.assign(AES, { CAPTCHA_RE, isCaptcha, DEFAULT_SERVER, SITES, EXTRA, applyRemoteConfig, pickProtection, pad,
+  Object.assign(AES, { CAPTCHA_RE, isCaptcha, DEFAULT_SERVER, EXTRA, applyRemoteConfig, pickProtection, pad,
     DAY, toISO, fromISO, epochToDate, stripHtml, firstOf, pickRe, median, parseDates, currencyOf, parseAmount,
       findMoney, moneyIn, parseMoney, classifyStatus, STATUS_LABEL, ETA_LABEL, etaOf, pickEta, parseLines });
   if (typeof module !== 'undefined' && module.exports) module.exports = AES;
