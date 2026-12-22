@@ -28,7 +28,8 @@ function paint() {
 }
 async function draw() {
   const r = await chrome.storage.local.get(['orders', 'settings', 'updateInfo', 'tb_orders', 'tb_settings']);
-  const ali = { orders: r.orders || {}, settings: r.settings || {} }, taobao = { orders: r.tb_orders || {}, settings: r.tb_settings || {} };
+  const ali = { orders: r.orders || {}, settings: r.settings || {} };
+  const taobao = { orders: r.tb_orders || {}, settings: r.tb_settings || {} };
   ali.stats = AES.computeStats(ali.orders, AES.statsOptions(ali.settings));
   taobao.stats = AES.computeStats(taobao.orders, AES.taobao.statsOptionsFor(taobao.settings, taobao.orders));
   const v = popupView(ali, taobao, r.updateInfo);
@@ -45,7 +46,11 @@ async function start() {
 
 document.addEventListener('click', (e) => {
   const sb = e.target.closest('.site button');
-  if (sb) { if (sb.dataset.site !== site) { site = sb.dataset.site; saveSite(site); $('status').textContent = ''; if (shown) paint(); draw(); } return; }
+  if (sb) { if (sb.dataset.site !== site) {
+    site = sb.dataset.site; saveSite(site); $('status').textContent = '';
+    if (shown) paint();
+    draw();
+  } return; }
   const a = e.target.closest('[data-url]');
   if (a) { chrome.tabs.create({ url: a.dataset.url }); window.close(); }
 });

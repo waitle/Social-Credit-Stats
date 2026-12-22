@@ -47,12 +47,14 @@ function taobaoView(s, orders) {
 function popupView(ali, taobao, updateInfo) {
   const hasAli = Object.keys(ali.orders).length > 0, hasTb = Object.keys(taobao.orders).length > 0;
   const pending = (x) => x.statusOrders.pending_ship + x.statusOrders.shipping;
-  const head = updateInfo && updateInfo.available ? `<div class="card amber"><div class="h"><span>새 버전 ${esc(updateInfo.latest)}</span><span>현재 ${esc(updateInfo.running)}</span></div></div>` : '';
+  const head = updateInfo && updateInfo.available
+    ? `<div class="card amber"><div class="h"><span>새 버전 ${esc(updateInfo.latest)}</span><span>현재 ${esc(updateInfo.running)}</span></div></div>` : '';
   return {
     day: new Date().toDateString(), first: hasAli || !hasTb ? 'ali' : 'taobao',
     ali: { n: hasAli ? pending(ali.stats) : 0, upd: lastUpdated(ali.orders),
       html: head + (hasAli ? aliView(ali.stats, ali.settings) : empty('알리', '알리 주문 페이지에서 패널을 열고 "불러오기"를 누르세요')) },
     taobao: { n: hasTb ? pending(taobao.stats) : 0, upd: lastUpdated(taobao.orders),
-      html: head + (hasTb ? taobaoView(taobao.stats, taobao.orders) : empty('타오바오', '타오바오 주문 목록에서 패널을 열고 "불러오기"를 누르세요')) }
+      html: head + (hasTb ? taobaoView(taobao.stats, taobao.orders)
+        : empty('타오바오', '타오바오 주문 목록에서 패널을 열고 "불러오기"를 누르세요')) }
   };
 }

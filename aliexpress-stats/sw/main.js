@@ -1,6 +1,7 @@
 // 알리 주문 통계 - 서비스 워커 진입점
 'use strict';
-importScripts('../lib/core.js', '../lib/extract.js', '../lib/stats.js', '../lib/taobao.js', '../content/format.js', '../popup/view.js',
+importScripts('../lib/core.js', '../lib/extract.js', '../lib/stats.js', '../lib/taobao.js',
+  '../content/format.js', '../popup/view.js',
   'util.js', 'detail-tabs.js', 'badge.js', 'notify.js', 'refresh.js', 'update.js', 'server.js');
 
 const onDataChanged = debounceSw(async () => {

@@ -111,7 +111,8 @@ const store = {
     if (store.locked) return;
     const orders = store.dirty ? { [K.orders]: state.orders } : {};
     store.dirty = false;
-    try { await chrome.storage.local.set({ ...orders, [K.settings]: state.settings, [K.counts]: state.counts }); } catch (_) { store.dirty = true; }
+    try { await chrome.storage.local.set({ ...orders, [K.settings]: state.settings, [K.counts]: state.counts }); }
+    catch (_) { store.dirty = true; }
   },
   save() { if (store.locked) return; clearTimeout(store._t); store._t = setTimeout(() => store.flush(), 300); },
   /** 저장된 주문과 그에 딸린 기록을 모두 지운다: 주문, 알리 집계(배송 중/배송 전), "어디까지 불러왔는지"(범위·이어받기 지점),

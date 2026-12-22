@@ -8,7 +8,9 @@ const vm = require('vm');
 const EXT = path.join(__dirname, '..', '..', 'aliexpress-stats');
 
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
-const order = (id, status, title) => ({ id, status, date: '2026-12-01', updated: 1, total: { amount: 10, currency: 'USD' }, items: [{ title, qty: 1 }] });
+const order = (id, status, title) => ({
+  id, status, date: '2026-12-01', updated: 1, total: { amount: 10, currency: 'USD' }, items: [{ title, qty: 1 }]
+});
 
 function world() {
   let now = new Date(2026, 11, 22, 23, 50).getTime(), timers = [], gate = null;
@@ -17,18 +19,28 @@ function world() {
   const area = (data, name) => {
     const changed = (keys) => listeners.forEach((f) => f(Object.fromEntries(keys.map((k) => [k, {}])), name));
     return {
-      get: async (keys) => { const r = copy(Object.fromEntries([].concat(keys).filter((k) => k in data).map((k) => [k, data[k]]))); if (gate && name === 'local') await gate; return r; },
+      get: async (keys) => {
+        const r = copy(Object.fromEntries([].concat(keys).filter((k) => k in data).map((k) => [k, data[k]])));
+        if (gate && name === 'local') await gate;
+        return r;
+      },
       set: async (o) => { Object.assign(data, copy(o)); changed(Object.keys(o)); },
       remove: async (keys) => { for (const k of [].concat(keys)) delete data[k]; changed([].concat(keys)); }
     };
   };
-  const stub = () => new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : stub()), apply: () => Promise.resolve() });
-  const chrome = new Proxy({ storage: { local: area(local, 'local'), session: area(session, 'session'), onChanged: { addListener: (f) => listeners.push(f) } } },
+  const stub = () => new Proxy(function () {},
+    { get: (t, k) => (k === 'then' ? undefined : stub()), apply: () => Promise.resolve() });
+  const onChanged = { addListener: (f) => listeners.push(f) };
+  const chrome = new Proxy({ storage: { local: area(local, 'local'), session: area(session, 'session'), onChanged } },
     { get: (t, k) => t[k] || stub() });
   const context = (extra) => {
-    const c = vm.createContext({ chrome, console, URL, Date: FakeDate, setTimeout: (f) => timers.push(f), clearTimeout: (id) => { if (id) timers[id - 1] = null; }, ...extra });
+    const c = vm.createContext({
+      chrome, console, URL, Date: FakeDate,
+      setTimeout: (f) => timers.push(f), clearTimeout: (id) => { if (id) timers[id - 1] = null; }, ...extra
+    });
     c.globalThis = c.self = c.window = c;
-    c.run = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), c, { filename: f }));
+    c.run = (...files) => files.forEach((f) =>
+      vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), c, { filename: f }));
     return c;
   };
   const sw = context();
@@ -42,10 +54,16 @@ function world() {
     /** 팝업을 열어 본문이 그려진 순서를 돌려준다 */
     async popup() {
       const els = {}, painted = [];
-      const el = (id) => els[id] || (els[id] = { set innerHTML(v) { if (id === 'body') painted.push(v); }, classList: { toggle() {} } });
+      const el = (id) => els[id] || (els[id] = {
+        set innerHTML(v) { if (id === 'body') painted.push(v); }, classList: { toggle() {} }
+      });
       const n = listeners.length;
-      const c = context({ localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: el, querySelectorAll: () => [], addEventListener() {}, body: { classList: { toggle() {} } } } });
-      c.run(...[...fs.readFileSync(path.join(EXT, 'popup/popup.html'), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => path.join('popup', m[1])));
+      const c = context({
+        localStorage: { getItem: () => null, setItem() {} },
+        document: { getElementById: el, querySelectorAll: () => [], addEventListener() {}, body: el('page') }
+      });
+      const html = fs.readFileSync(path.join(EXT, 'popup/popup.html'), 'utf8');
+      c.run(...[...html.matchAll(/<script src="([^"]+)"/g)].map((m) => path.join('popup', m[1])));
       await tick(); listeners.length = n;
       return painted;
     }
@@ -55,12 +73,15 @@ function world() {
 test('팝업: 데이터가 바뀌면 미리 만든 내용을 바로 버리고 낡은 값을 보여 주지 않는다', async () => {
   const w = world(), { local } = w.chrome.storage;
   const changes = [
-    ['주문 저장', () => local.set({ orders: { 1: order('1', 'shipping', '첫 계정 상품') } }), /첫 계정 상품|배송 중<\/div><div class="v">1건/],
-    ['계정 전환', () => local.set({ orders: { 2: order('2', 'pending_ship', '둘째 계정 상품') } }), /배송 전<\/div><div class="v">1건/],
+    ['주문 저장', () => local.set({ orders: { 1: order('1', 'shipping', '첫 계정 상품') } }),
+      /배송 중<\/div><div class="v">1건/],
+    ['계정 전환', () => local.set({ orders: { 2: order('2', 'pending_ship', '둘째 계정 상품') } }),
+      /배송 전<\/div><div class="v">1건/],
     ['설정 변경', () => local.set({ settings: { lastOrigin: 'https://ko.aliexpress.com' } }), /배송 전/],
     ['새 버전', () => local.set({ updateInfo: { available: true, latest: '9.9.9', running: '1.0.0' } }), /새 버전 9\.9\.9/],
     ['데이터 삭제', () => local.remove(['orders', 'counts', 'notifyState']), /아직 수집된 알리 주문이 없습니다/],
-    ['복원', () => local.set({ orders: { 1: order('1', 'shipping', '복원') }, settings: {} }), /배송 중<\/div><div class="v">1건/],
+    ['복원', () => local.set({ orders: { 1: order('1', 'shipping', '복원') }, settings: {} }),
+      /배송 중<\/div><div class="v">1건/],
     ['타오바오 저장', () => local.set({ tb_orders: { 7: order('7', 'shipping', '타오') } }), /배송 중/],
     ['타오바오 설정', () => local.set({ tb_settings: { customsLimit: 1 } }), /배송 중/]
   ];
@@ -85,7 +106,8 @@ test('팝업: 데이터가 바뀌면 미리 만든 내용을 바로 버리고 �
   await w.settle();
 
   // 자정이 지나면 어제 만든 내용(D-day)은 쓰지 않고 새로 계산한다
-  await local.set({ orders: { 4: { ...order('4', 'shipping', '도착 예정'), eta: { start: '2026-12-25', end: '2026-12-25' } } } });
+  const eta = { start: '2026-12-25', end: '2026-12-25' };
+  await local.set({ orders: { 4: { ...order('4', 'shipping', '도착 예정'), eta } } });
   await w.settle();
   const today = await w.popup();
   assert.strictEqual(today.length, 1); assert.match(today[0], /D-3/);

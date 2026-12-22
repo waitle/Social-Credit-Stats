@@ -7,7 +7,8 @@ const nf = new Intl.NumberFormat('ko-KR');
 // Intl 형식 객체는 만드는 비용이 커서 옵션별로 한 번만 만든다
 const cached = (make) => { const m = new Map(); return (k) => { if (!m.has(k)) m.set(k, make(k)); return m.get(k); }; };
 const currencyFmt = cached((currency) => new Intl.NumberFormat('ko-KR', { style: 'currency', currency }));
-const dayFmt = cached((year) => new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', ...(year && { year: '2-digit' }) }));
+const dayFmt = cached((year) => new Intl.DateTimeFormat('ko-KR',
+  { month: 'numeric', day: 'numeric', weekday: 'short', ...(year && { year: '2-digit' }) }));
 const timeFmt = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
 function money(amount, cur) {
   if (amount == null || !isFinite(amount)) return '-';
