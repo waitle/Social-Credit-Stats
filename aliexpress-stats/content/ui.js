@@ -337,9 +337,16 @@ function viewPurchases(s) {
         (rows.length > 300 ? `<div class="note">${rows.length}개 중 300개 표시</div>` : '');
 }
 const VIEWS = { summary: viewSummary, shipping: viewShipping, refunds: viewRefunds, purchases: viewPurchases };
-const computeNow = () =>
-  AES.computeStats(state.orders,
-    SITE.statsOptions(state.settings, state.orders, { since: cutoffOf(state.settings.period || '1w') }));
+/** 지금 조회 기간의 통계. 주문·설정이 그대로면 다시 집계하지 않는다 (남은 일수가 바뀔 수 있어 1분마다는 새로) */
+let memo = {};
+function computeNow() {
+  const key = [state.rev, Math.floor(Date.now() / 60000), JSON.stringify(state.settings)].join('|');
+  if (memo.key !== key) {
+    const opts = SITE.statsOptions(state.settings, state.orders, { since: cutoffOf(state.settings.period || '1w') });
+    memo = { key, stats: AES.computeStats(state.orders, opts) };
+  }
+  return memo.stats;
+}
 const chk = (k, on, label, tip) =>
   `<label class="st"${tip ? ` title="${tip}"` : ''}><input type="checkbox" data-input="${k}" ${on ? 'checked'
     : ''} style="width:auto"> ${label}</label>`;
@@ -363,7 +370,8 @@ function renderNow() {
   const resumable = !state.loading && !!(rs && rs.oldest) && !covered,
     [fxIn, fxLabel, fxTip, fxAttrs, fxKey, fxAuto] = SITE.fx;
   panel.className = 'panel' + (state.open ? ' open' : '');
-  panel.innerHTML = `<header><h1>${SITE.name} 주문 통계</h1><button class="x" data-act="toggle" title="닫기">×</button></header>
+  panel.innerHTML = `<header><h1>${SITE.name} 주문 통계</h1><button class="x"
+    data-act="toggle" title="닫기">×</button></header>
     <div class="lbar ${busy ? 'on' : ''}" style="--d:${phase(1400)}"></div>
     <div class="tabs">${tabs.map(([k, t]) =>
       `<button class="tab ${state.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`)

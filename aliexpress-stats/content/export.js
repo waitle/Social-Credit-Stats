@@ -75,6 +75,7 @@ function restoreData(data) {
     'usdRate', 'notify', 'bgRefreshHours']) if (src[k] != null && state.settings[k] == null) state.settings[k] = src[k];
   if (!state.settings.coverage && src.coverage) state.settings.coverage = src.coverage;
   if (!state.counts && data.counts) state.counts = data.counts;
+  touchOrders();
   store.flush();
   return list.length;
 }

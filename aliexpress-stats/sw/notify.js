@@ -22,12 +22,12 @@ const STAGES = [
     }]
 ];
 
-async function checkNotifications(site) {
-  const { S, orders, settings, stats: s } = await loadStats(site), tb = S.id === 'taobao';
+async function checkNotifications(site, data) {
+  const all = data || await loadSites(), { S, orders, settings, stats: s } = all[site || 'ali'], tb = S.id === 'taobao';
   if (tb && !Object.keys(orders).length) return 0;
   const prev = (await store.get(S.keys.notify))[S.keys.notify];
   // 알림 종류 설정은 알리 쪽 설정 하나를 함께 쓴다
-  const cfg = { ...NOTIFY_DEFAULT, ...((tb ? await getSettings() : settings).notify || {}) };
+  const cfg = { ...NOTIFY_DEFAULT, ...(all.ali.settings.notify || {}) };
   // 경고 계산에 쓰이는 설정이 바뀌었는지 (환율은 추정값이 조금씩 흔들려도 같은 것으로 보도록 50원 단위로 묶는다)
   const sig = [(tb ? settings.cnyRate : settings.usdRate) || 'auto', settings.customsLimit || 150,
     settings.protectDays != null ? settings.protectDays : 7,

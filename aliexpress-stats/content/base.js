@@ -25,9 +25,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NOISE_URL = /recommend|cart\.count|cookie\.render/i;
 
 const state = {
-  orders: {},
-    settings: { usdRate: null, thumbs: true, auto: false, autoOpen: true, period: '1w', includeShipping: true,
-      coverage: null, listTpl: null, resume: null, customsLimit: 150, protectDays: 7, catOverrides: {} },
+  orders: {}, rev: 0,                               // rev: orders 가 바뀔 때마다 늘어난다 (touchOrders)
+  settings: { usdRate: null, thumbs: true, auto: false, autoOpen: true, period: '1w', includeShipping: true,
+    coverage: null, listTpl: null, resume: null, customsLimit: 150, protectDays: 7, catOverrides: {} },
   tab: 'summary', shipFilter: 'all', moreOpen: false, open: false, loading: false, cancel: false, progress: '',
     hold: false, held: { orders: [], counts: null },
   filter: '', captures: [], cards: [], net: [], counts: null, meta: null, listAt: 0, detail: null, listResps: [],
@@ -103,7 +103,10 @@ function savePoint(point, pageOrders) {
   store.save();
 }
 
+/** state.orders 를 고친 뒤에 부른다: 저장 대상으로 표시하고 집계를 다시 하게 한다 */
+function touchOrders() { store.dirty = true; state.rev++; }
 const store = {
+  dirty: false,                                     // 저장 안 된 주문이 있는가 (설정만 바뀌면 주문 전체를 다시 쓰지 않는다)
   _t: null, locked: false,                          // locked: 초기화 중에는 아무것도 저장하지 않는다 (진행 중이던 작업이 지운 기록을 다시 쓰지 못하게)
   async load() {
     try {
@@ -113,7 +116,9 @@ const store = {
         state.orders = orders;
         for (const id of Object.keys(fresh)) state.orders[id] = AES.mergeOrder(state.orders[id], fresh[id]);
         state.knownAtStart = new Set(Object.keys(orders));
-      }
+        state.rev++;
+        if (Object.keys(fresh).length) store.dirty = true;
+      } else store.dirty = true;
       if (r[K.counts]) state.counts = r[K.counts];
       if (r[K.settings]) state.settings = { ...state.settings, ...r[K.settings] };
       delete state.settings.detailTpl;
@@ -129,9 +134,10 @@ const store = {
     clearTimeout(store._t);
     store._t = null;
     if (!store.locked) try {
-      await chrome.storage.local.set({ [K.orders]: state.orders, [K.settings]: state.settings,
-        [K.counts]: state.counts });
-    } catch (_) {}
+      const orders = store.dirty ? { [K.orders]: state.orders } : {};
+      store.dirty = false;
+      await chrome.storage.local.set({ ...orders, [K.settings]: state.settings, [K.counts]: state.counts });
+    } catch (_) { store.dirty = true; }
   },
   save() { if (store.locked) return; clearTimeout(store._t); store._t = setTimeout(() => store.flush(), 300); },
   /** 주문과 딸린 기록(집계, 범위·이어받기 지점, 요청 형식, 알림 기준선, 상태 보고 대기열)을 지운다. 사용자 설정은 남긴다 (범위만 남기면 다음 불러오기가 아무것도 받지 않는다) */
@@ -142,6 +148,7 @@ const store = {
     Object.assign(state.settings, { coverage: null, resume: null, listTpl: null });
     Object.assign(state, { orders: {}, counts: null, knownAtStart: new Set(), sessionIds: new Set(),
       lastPageOrders: [], cut: { cutoff: null, covered: false }, chain: null, endReason: '' });
+    touchOrders();
     try {
       await chrome.storage.local.remove([K.orders, K.counts, ...SITE.clearKeys]);
       await chrome.storage.local.set({ [K.settings]: state.settings });
@@ -170,7 +177,7 @@ function ingest(list) {
       state.orders[o.id] = merged;
     }
   }
-  if (changed) { store.save(); scheduleRender(); }
+  if (changed) { touchOrders(); store.save(); scheduleRender(); }
   return changed;
 }
 

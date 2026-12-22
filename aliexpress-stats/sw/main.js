@@ -1,6 +1,7 @@
 // 서비스 워커: 배지, 변화 알림, 백그라운드 갱신, 상세 탭, 자동 업데이트, 중앙 서버 연동
 'use strict';
-importScripts('../lib/core.js', '../lib/extract.js', '../lib/stats.js', '../lib/taobao.js', 'notify.js');
+importScripts('../lib/core.js', '../lib/extract.js', '../lib/stats.js', '../lib/taobao.js',
+  '../content/format.js', '../popup/view.js', 'notify.js');
 
 const store = chrome.storage.local;
 const getSettings = async () => (await store.get('settings')).settings || {};
@@ -18,14 +19,6 @@ async function fetchJSON(url, opt = {}) {
   } catch (_) { return null; }
 }
 
-/** 저장된 주문/설정으로 통계 계산 (패널과 같은 기준) */
-async function loadStats(site) {
-  const S = AES.SITES[site || 'ali'], k = S.keys, r = await store.get([k.orders, k.settings, k.counts]);
-  const orders = r[k.orders] || {}, settings = r[k.settings] || {};
-  return { S, orders, settings, counts: r[k.counts] || null,
-    stats: AES.computeStats(orders, S.statsOptions(settings, orders)) };
-}
-
 /** 버전 비교: a > b 이면 양수 */
 function cmpVersion(a, b) {
   const x = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0),
@@ -35,10 +28,12 @@ function cmpVersion(a, b) {
 }
 
 // 툴바 배지: 배송 대기·진행 건수(알리 + 주문이 있는 타오바오), 주의 항목이 있으면 빨간색
-async function refreshBadge() {
-  const all = [await loadStats(), await loadStats('taobao')].filter((x, i) => !i || Object.keys(x.orders).length),
-    s = all[0].stats;
-  const { updateInfo: up } = await store.get('updateInfo'), sum = (f) => all.reduce((n, x) => n + f(x.stats), 0);
+async function refreshBadge(data = null) {
+  data = data || await loadSites();
+  chrome.storage.session.set({ popupView: popupView(data) });   // 팝업이 열리자마자 그릴 내용
+  const { ali, taobao, updateInfo: up } = data, s = ali.stats;
+  const all = Object.keys(taobao.orders).length ? [ali, taobao] : [ali];
+  const sum = (f) => all.reduce((n, x) => n + f(x.stats), 0);
   const n = sum((x) => x.statusOrders.pending_ship + x.statusOrders.shipping);
   await chrome.action.setBadgeText({ text: n ? String(n) : up && up.available ? 'UP' : '' });
   await chrome.action.setBadgeBackgroundColor({
@@ -215,13 +210,20 @@ async function scheduleAlarms() {
   }
 }
 
-const checkAll = async () => { await refreshBadge(); await checkNotifications(); await checkNotifications('taobao'); };
+// 배지(와 팝업 내용)·알림을 한 번 읽은 데이터로 함께 갱신
+async function checkAll() {
+  const data = await loadSites();
+  await refreshBadge(data);
+  await checkNotifications('ali', data);
+  await checkNotifications('taobao', data);
+}
 let dataTimer;
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.settings || changes.tb_settings) scheduleAlarms();
   if (changes.orders || changes.counts || changes.updateInfo || changes.tb_orders || changes.settings
     || changes.tb_settings) {
+      chrome.storage.session.remove('popupView');
       clearTimeout(dataTimer);
       dataTimer = setTimeout(checkAll, 2000);
     }
