@@ -58,15 +58,11 @@ lib/stats.js         품목 분류, 통계(관세·보호 기간·상점·배송
 lib/taobao.js        타오바오 목록·상세 파서, 상태·금액·배송 방식, 환율 추정
 lib/backup.js        종단간 암호화 백업 (PBKDF2 + AES-GCM)
 content/*.js         콘텐츠 스크립트 (같은 스코프 공유, 초기화는 main.js 에서만)
-  site.js            사이트 구분(알리/타오바오), 저장 키 접두사
-  base.js            상수, 상태, 조회 기간/저장 범위, 저장소
-  collect.js         응답 수집, DOM 스캔
-  fast.js            목록 불러오기 (빠른 모드 / 화면 방식)
-  details.js         상세·배송 조회 (직접 호출 / 탭)
-  detail-auto.js     직접 호출 실패 시 쓰는 탭 모드
+  base.js            사이트 구분, 상태, 조회 기간/저장 범위, 저장소, 주문 반영, 구조 변경 감지
+  fast.js            응답 수집, DOM 스캔, 목록 불러오기 (빠른 모드 / 화면 방식)
+  details.js         상세·배송 조회 (직접 호출, 실패하면 탭)
   taobao.js          타오바오 목록·상세 수집 (알리에서는 호출되지 않음)
   translate.js       상품명 번역 (크롬 내장 Translator, 캐시)
-  health.js          구조 변경 감지
   format.js / ui.js  표시 형식, 패널
   export.js          CSV, 디버그, 백업 파일
   main.js            진입점 (일반 / 상세 탭 / 백그라운드 갱신 탭)
