@@ -9,6 +9,8 @@
   try { if (sessionStorage.getItem('aes-empty') === '1') { sessionStorage.removeItem('aes-empty'); state.hold = true; } } catch (_) {}   // 초기화 직후: 조회를 시작할 때까지 빈 화면
   initCollect();
   initDetailsMessages();
+  // 다른 탭이 주문을 초기화하면 다음 저장 때 주문도 함께 쓴다. 설정만 쓰면 주문은 없는데 "받은 범위"만 남아 다시 받지 않는다
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[K.orders] && !ch[K.orders].newValue) store.dirty = true; });
   if (LIST_AUTO) { runListAuto(); return; }      // 백그라운드 자동 갱신: UI 없이 추가분 + 예상 배송일만 갱신
   initUI();
   const runOnce = (() => { try { const v = sessionStorage.getItem('aes-run-once'); sessionStorage.removeItem('aes-run-once'); return v === '1' || v === 'refresh' ? v : ''; } catch (_) { return ''; } })();   // "불러오기"(1)·"새로고침"(refresh)이 새로 연 페이지
