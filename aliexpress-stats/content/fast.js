@@ -79,7 +79,7 @@ async function waitCaptcha(again, label) {
   try {
     for (let k = 0; Date.now() - t0 < limit && !stopped(); k++) {
       const left = Math.max(0, Math.round((limit - (Date.now() - t0)) / 1000));
-      const msg = `보안 인증이 필요합니다 — 알리 페이지에서 인증을 완료하면 자동으로 이어집니다 (${left}초)`;
+      const msg = `보안 인증이 필요합니다 — ${SITE.name} 페이지에서 인증을 완료하면 자동으로 이어집니다 (${left}초)`;
       if (isDetail) state.progressDetail = msg; else state.progress = msg;
       scheduleRender();
       await sleep(captchaVisible() ? Math.min(1500, steps[0]) : steps[Math.min(k, steps.length - 1)]);

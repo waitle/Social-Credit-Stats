@@ -137,7 +137,7 @@ const store = {
     state.knownAtStart = new Set(); state.sessionIds = new Set(); state.lastPageOrders = [];
     state.cut = { cutoff: null, covered: false }; state.chain = null; state.endReason = '';
     try {
-      await chrome.storage.local.remove(IS_TB ? [K.orders, K.counts] : [K.orders, K.counts, 'notifyState', 'healthQueue']);
+      await chrome.storage.local.remove([K.orders, K.counts, SITE.prefix + 'notifyState', ...(IS_TB ? [] : ['healthQueue'])]);
       await chrome.storage.local.set({ [K.settings]: state.settings });
     } catch (_) {}
   }

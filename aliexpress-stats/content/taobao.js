@@ -55,16 +55,18 @@ async function tbPages() {
   };
   keepPage(1);
   if (reached()) return 'done';
-  let page = 1;
   // 저장된 이어받기 지점: 새 주문을 모두 받았고(= 첫 페이지가 아는 주문뿐) 저장 범위 밖이 필요하면 그 지점부터 이어서 (사이에 새 주문이 끼어도 겹칠 뿐 빠지지 않는다)
-  if (!state.cut.covered && rs && rs.pageNo > 1 && state.lastPageOrders.every((o) => state.knownAtStart.has(o.id))) page = rs.pageNo - 1;
+  let jump = !state.cut.covered && rs && rs.pageNo > 2 && state.lastPageOrders.every((o) => state.knownAtStart.has(o.id));
+  let page = jump ? rs.pageNo - 1 : 1;
+  if (jump) setResume(rs);                             // 그 지점을 받기 전에 인증·중단으로 멈춰도 다음에 다시 그 지점부터
   for (let i = 0; i < 800 && state.meta.hasMore && !state.cancel; i++) {
     const r = await fetchListPage(() => tbFetchPage(page + 1));
     if (!r.os) {
       if (state.cancel) return 'cancel';
-      if (page > 1 && page === (rs && rs.pageNo - 1) && !r.captcha) { setResume(null); page = 1; continue; }   // 저장 지점이 어긋났으면 버리고 차례대로
+      if (jump && !r.captcha) { jump = false; setResume(null); page = 1; continue; }   // 저장 지점이 어긋났으면 버리고 차례대로 (한 번만)
       return 'paused:' + r.why;
     }
+    jump = false;
     keepPage(++page);
     fetchDetails(false);                    // 새로 받은 주문의 원화 결제액·배송 정보 조회를 목록 로딩과 동시에 진행
     if (reached()) return 'done';
