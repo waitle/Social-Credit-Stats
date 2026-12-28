@@ -4,8 +4,8 @@
 'use strict';
 
 async function serverBase() {
-  const { settings = {} } = await getStore('settings');
-  const url = (settings.server && settings.server.url) || AES.DEFAULT_SERVER;
+  const { server } = await getSettings();
+  const url = (server && server.url) || AES.DEFAULT_SERVER;
   return /^https?:\/\//.test(url) ? url.replace(/\/+$/, '') : '';
 }
 
@@ -24,8 +24,8 @@ async function fetchServerConfig() {
 }
 
 async function queueHealth(codes) {
-  const { settings = {} } = await getStore('settings');
-  if (!(settings.server && settings.server.telemetry)) return;
+  const { server } = await getSettings();
+  if (!(server && server.telemetry)) return;
   const clean = {};
   for (const [k, v] of Object.entries(codes || {})) if (v != null && ['v', 'kind', 'list', 'detail', 'etaFound', 'etaTotal'].includes(k)) clean[k] = typeof v === 'number' ? v : String(v).slice(0, 60);
   const { healthQueue = [] } = await getStore('healthQueue');

@@ -3,7 +3,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 
-const TB_LIST = 'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm';
 const SITE_KEY = 'aesPopupSite';
 
 let site = null;                                     // 'ali' | 'taobao' (처음 그릴 때 정한다)
@@ -17,8 +16,8 @@ function paint() {
   if (!site) site = savedSite() || shown.first;
   const tb = site === 'taobao', v = shown[site];
   // 전환 버튼: 각 사이트의 배송 대기·진행 건수
-  $('s-ali').innerHTML = `알리${shown.ali.n ? `<b>${shown.ali.n}</b>` : ''}`;
-  $('s-taobao').innerHTML = `타오바오${shown.taobao.n ? `<b>${shown.taobao.n}</b>` : ''}`;
+  for (const [id, name] of [['ali', '알리'], ['taobao', '타오바오']])
+    $('s-' + id).innerHTML = name + (shown[id].n ? `<b>${shown[id].n}</b>` : '');
   for (const b of document.querySelectorAll('.site button')) { const on = b.dataset.site === site; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
   document.body.classList.toggle('tb', tb);
   $('upd').textContent = fmtUpd(v.upd);
@@ -27,12 +26,7 @@ function paint() {
   $('body').innerHTML = v.html;
 }
 async function draw() {
-  const r = await chrome.storage.local.get(['orders', 'settings', 'updateInfo', 'tb_orders', 'tb_settings']);
-  const ali = { orders: r.orders || {}, settings: r.settings || {} };
-  const taobao = { orders: r.tb_orders || {}, settings: r.tb_settings || {} };
-  ali.stats = AES.computeStats(ali.orders, AES.statsOptions(ali.settings));
-  taobao.stats = AES.computeStats(taobao.orders, AES.taobao.statsOptionsFor(taobao.settings, taobao.orders));
-  const v = popupView(ali, taobao, r.updateInfo);
+  const v = popupView(await loadSites());
   if (JSON.stringify(v) === JSON.stringify(shown)) return;
   shown = v;
   paint();
@@ -46,17 +40,17 @@ async function start() {
 
 document.addEventListener('click', (e) => {
   const sb = e.target.closest('.site button');
-  if (sb) { if (sb.dataset.site !== site) {
+  if (sb && sb.dataset.site !== site) {
     site = sb.dataset.site; saveSite(site); $('status').textContent = '';
     if (shown) paint();
     draw();
-  } return; }
+  }
   const a = e.target.closest('[data-url]');
   if (a) { chrome.tabs.create({ url: a.dataset.url }); window.close(); }
 });
 $('open').onclick = async () => {
   const { settings = {} } = await chrome.storage.local.get('settings');
-  chrome.tabs.create({ url: site === 'taobao' ? TB_LIST : `${settings.lastOrigin || 'https://www.aliexpress.com'}/p/order/index.html` });
+  chrome.tabs.create({ url: AES.listUrl(site, settings.lastOrigin) });
   window.close();
 };
 $('refresh').onclick = async () => {

@@ -6,22 +6,23 @@ let dataRev = 0;
 function dropPopupView() { dataRev++; chrome.storage.session.remove('popupView'); }
 
 async function refreshBadge(data) {
-  const rev = data ? data.rev : dataRev;
-  const { ali, taobao } = data || await loadBoth();
-  const s = ali.stats, t = taobao.stats, hasTb = Object.keys(taobao.orders).length > 0;
-  const { updateInfo } = await getStore('updateInfo');
-  if (rev === dataRev) chrome.storage.session.set({ popupView: popupView(ali, taobao, updateInfo) });
-  const n = s.statusOrders.pending_ship + s.statusOrders.shipping + (hasTb ? t.statusOrders.pending_ship + t.statusOrders.shipping : 0);
-  const warn = s.protectSoon.length + (s.customs ? s.customs.count : 0) + (hasTb ? t.protectSoon.length + (t.customs ? t.customs.count : 0) : 0);
-  let text = n ? String(n) : '';
-  if (!text && updateInfo && updateInfo.available) text = 'UP';
-  await chrome.action.setBadgeText({ text });
+  data = data || await loadBoth();
+  if (data.rev === dataRev) chrome.storage.session.set({ popupView: popupView(data) });
+  const s = data.ali.stats, t = data.taobao.stats, hasTb = hasOrders(data.taobao);
+  const update = data.updateInfo && data.updateInfo.available;
+  const n = pendingOrders(s) + pendingOrders(t);
+  const warn = s.protectSoon.length + s.customs.count + t.protectSoon.length + t.customs.count;
+  const ship = (name, x) => `${name}배송 전 ${x.statusOrders.pending_ship} · 배송 중 ${x.statusOrders.shipping}`;
+  const lines = [
+    hasTb ? '주문 통계 (알리·타오바오)' : '알리 주문 통계',
+    ship(hasTb ? '알리 ' : '', s),
+    hasTb && ship('타오바오 ', t),
+    s.protectSoon.length && `구매자 보호 기간 임박 ${s.protectSoon.length}건`,
+    s.customs.count && `관세 한도 주의 ${s.customs.count}건`,
+    update && `새 버전 ${data.updateInfo.latest}`
+  ];
+  await chrome.action.setBadgeText({ text: n ? String(n) : update ? 'UP' : '' });
   await chrome.action.setBadgeBackgroundColor({ color: warn ? '#e62e2e' : '#2563eb' });
-  const lines = [`${hasTb ? '알리 ' : ''}배송 전 ${s.statusOrders.pending_ship} · 배송 중 ${s.statusOrders.shipping}`];
-  if (hasTb) lines.push(`타오바오 배송 전 ${t.statusOrders.pending_ship} · 배송 중 ${t.statusOrders.shipping}`);
-  if (s.protectSoon.length) lines.push(`구매자 보호 기간 임박 ${s.protectSoon.length}건`);
-  if (s.customs && s.customs.count) lines.push(`관세 한도 주의 ${s.customs.count}건`);
-  if (updateInfo && updateInfo.available) lines.push(`새 버전 ${updateInfo.latest}`);
-  await chrome.action.setTitle({ title: (hasTb ? '주문 통계 (알리·타오바오)\n' : '알리 주문 통계\n') + lines.join('\n') });
+  await chrome.action.setTitle({ title: lines.filter(Boolean).join('\n') });
   return s;
 }

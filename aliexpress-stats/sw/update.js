@@ -33,10 +33,8 @@ async function checkRemoteVersion() {
   if (!latest) return prev;
   const info = { latest, running, source, available: cmpVersion(latest, running) > 0, checkedAt: Date.now(), notified: prev && prev.latest === latest ? prev.notified : false };
   if (info.available && !info.notified) {
-    chrome.notifications.create(`aes|update|${Date.now()}`, {
-      type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'), title: `새 버전 ${latest}`,
-      message: '설치 프로그램으로 설치했다면 자동으로 적용됩니다. 직접 설치했다면 업데이트 스크립트를 실행하세요.'
-    });
+    notify(`update|${Date.now()}`, `새 버전 ${latest}`,
+      '설치 프로그램으로 설치했다면 자동으로 적용됩니다. 직접 설치했다면 업데이트 스크립트를 실행하세요.');
     info.notified = true;
   }
   await setStore({ updateInfo: info });

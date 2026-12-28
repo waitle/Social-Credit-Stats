@@ -4,10 +4,12 @@ importScripts('../lib/core.js', '../lib/extract.js', '../lib/stats.js', '../lib/
   '../content/format.js', '../popup/view.js',
   'util.js', 'detail-tabs.js', 'badge.js', 'notify.js', 'refresh.js', 'update.js', 'server.js');
 
-const onDataChanged = debounceSw(async () => {
-  const data = await loadBoth();                                  // 한 번 읽어 배지·팝업 내용·알림에 함께 쓴다
+/** 한 번 읽어 배지·팝업 내용·알림에 함께 쓴다 */
+async function updateAll() {
+  const data = await loadBoth();
   await refreshBadge(data); await checkNotifications('ali', data); await checkNotifications('taobao', data);
-}, 2000);
+}
+const onDataChanged = debounceSw(updateAll, 2000);
 function debounceSw(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -23,7 +25,7 @@ chrome.alarms.onAlarm.addListener(async (a) => {
   else if (a.name === 'aes-daily') { await fetchServerConfig(); await checkRemoteVersion(); await flushHealth(); refreshBadge(); }
 });
 
-chrome.runtime.onInstalled.addListener(async () => { await scheduleAlarms(); refreshBadge(); checkNotifications(); checkNotifications('taobao'); checkRemoteVersion(); fetchServerConfig(); });
+chrome.runtime.onInstalled.addListener(async () => { await scheduleAlarms(); updateAll(); checkRemoteVersion(); fetchServerConfig(); });
 chrome.runtime.onStartup.addListener(async () => { await scheduleAlarms(); if (!(await checkSelfReload()).reload) refreshBadge(); });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -39,7 +41,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     case 'cancelDetails': if (sender.tab) cancelled.add(sender.tab.id); sendResponse({ ok: true }); return;
     case 'detailResult':
-    case 'bgRefreshDone': if (sender.tab) resolveTabWaiter(sender.tab.id, msg); return;
+    case 'bgRefreshDone': {                                       // 결과를 기다리는 runInTab 에 전달
+      const done = sender.tab && waiters.get(sender.tab.id);
+      if (done) done(msg);
+      return;
+    }
     case 'health': queueHealth(msg.codes); return;
     case 'openOptions': chrome.runtime.openOptionsPage(); return;
     // 팝업/설정 페이지 요청 (비동기 응답)
