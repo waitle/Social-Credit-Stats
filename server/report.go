@@ -1,16 +1,16 @@
 package main
 
 import (
-	"context"
+	"cmp"
 	"encoding/json"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
+	"slices"
 	"sync"
 	"time"
 )
@@ -40,30 +40,28 @@ type reportBody struct {
 
 var safeCode = regexp.MustCompile(`[^a-zA-Z0-9:._#()\-가-힣 ]`)
 
-func clean(s string, max int) string {
+func clean(s string, maxLen int) string {
 	s = safeCode.ReplaceAllString(s, "")
-	if len(s) > max {
-		s = s[:max]
-	}
-	return s
+	return s[:min(len(s), maxLen)]
 }
 
 func newReportStore(dir string) *reportStore {
-	r := &reportStore{dir: dir, day: today(), count: map[string]uint64{}}
-	r.loadDay(r.day)
-	return r
+	s := &reportStore{dir: dir, day: today()}
+	s.count = s.read(s.day)
+	return s
 }
 
 func today() string { return time.Now().UTC().Format("2006-01-02") }
 
 func (s *reportStore) file(day string) string { return filepath.Join(s.dir, day+".json") }
 
-func (s *reportStore) loadDay(day string) {
-	b, err := os.ReadFile(s.file(day))
-	if err != nil {
-		return
+// read: 저장해 둔 하루치 카운터. 파일이 없거나 깨졌으면 비어 있다.
+func (s *reportStore) read(day string) map[string]uint64 {
+	counts := map[string]uint64{}
+	if b, err := os.ReadFile(s.file(day)); err == nil {
+		_ = json.Unmarshal(b, &counts)
 	}
-	_ = json.Unmarshal(b, &s.count)
+	return counts
 }
 
 func (s *reportStore) handleReport(w http.ResponseWriter, r *http.Request) {
@@ -72,12 +70,9 @@ func (s *reportStore) handleReport(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	if len(body.Items) > 50 {
-		body.Items = body.Items[:50]
-	}
-	keys := make([]string, 0, len(body.Items)*2)
-	for _, it := range body.Items {
-		v := clean(firstNonEmpty(it.V, body.V), 16)
+	var keys []string
+	for _, it := range body.Items[:min(len(body.Items), 50)] {
+		v := clean(cmp.Or(it.V, body.V), 16)
 		switch it.Kind {
 		case "list":
 			keys = append(keys, "v="+v+"|list="+clean(it.List, 60))
@@ -96,13 +91,6 @@ func (s *reportStore) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.add(keys)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func (s *reportStore) add(keys []string) {
@@ -124,20 +112,11 @@ func (s *reportStore) add(keys []string) {
 func (s *reportStore) handleStats(w http.ResponseWriter, r *http.Request) {
 	day := r.URL.Query().Get("day")
 	s.mu.Lock()
-	var counts map[string]uint64
-	if day == "" || day == s.day {
-		day = s.day
-		counts = make(map[string]uint64, len(s.count))
-		for k, v := range s.count {
-			counts[k] = v
-		}
-	}
+	today, counts := s.day, maps.Clone(s.count)
 	s.mu.Unlock()
-	if counts == nil {
-		counts = map[string]uint64{}
-		if b, err := os.ReadFile(s.file(filepath.Base(day))); err == nil {
-			_ = json.Unmarshal(b, &counts)
-		}
+	day = cmp.Or(day, today)
+	if day != today {
+		counts = s.read(filepath.Base(day))
 	}
 	type kv struct {
 		Key   string `json:"key"`
@@ -147,21 +126,9 @@ func (s *reportStore) handleStats(w http.ResponseWriter, r *http.Request) {
 	for k, v := range counts {
 		out = append(out, kv{k, v})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
-	writeJSON(w, map[string]any{"day": day, "items": out})
-}
-
-func (s *reportStore) flushLoop(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			s.flush()
-		}
-	}
+	slices.SortFunc(out, func(a, b kv) int { return cmp.Compare(b.Count, a.Count) })
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"day": day, "items": out})
 }
 
 func (s *reportStore) flush() {
@@ -175,33 +142,9 @@ func (s *reportStore) flushLocked() {
 		return
 	}
 	b, _ := json.Marshal(s.count)
-	if err := writeFileAtomic(s.file(s.day), b, 0o640); err != nil {
+	if err := writeFileAtomic(s.file(s.day), b); err != nil {
 		log.Printf("report flush: %v", err)
 		return
 	}
 	s.dirty = false
-}
-
-// writeFileAtomic: 임시 파일에 쓰고 rename → 중간에 죽어도 반쯤 쓴 파일이 남지 않는다.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp := path + ".tmp" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, perm)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
 }

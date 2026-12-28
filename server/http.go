@@ -2,11 +2,14 @@ package main
 
 import (
 	"crypto/subtle"
-	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // middleware: 패닉 복구 → CORS/보안 헤더 → IP별 요청 제한
@@ -31,7 +34,7 @@ func (a *App) middleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		cost := 1
+		cost := 1.0
 		if r.Method == http.MethodPut {
 			cost = 10 // 백업 업로드는 비싸게
 		}
@@ -47,7 +50,8 @@ func (a *App) middleware(next http.Handler) http.Handler {
 func (a *App) clientIP(r *http.Request) string {
 	if a.opt.trustProxy {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			return strings.TrimSpace(strings.Split(xff, ",")[0])
+			first, _, _ := strings.Cut(xff, ",")
+			return strings.TrimSpace(first)
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -60,19 +64,22 @@ func (a *App) clientIP(r *http.Request) string {
 func httpError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_, _ = w.Write([]byte(`{"error":` + strconvQuote(msg) + `}`))
+	_, _ = w.Write([]byte(`{"error":"` + msg + `"}`))
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
-}
+func constEq(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
-func strconvQuote(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
-}
-
-func constEq(a, b string) bool {
-	return len(a) == len(b) && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+// writeFileAtomic: 임시 파일에 쓰고 rename → 중간에 죽어도 반쯤 쓴 파일이 남지 않는다.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o640)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
 }

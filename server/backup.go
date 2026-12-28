@@ -1,17 +1,15 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"hash/fnv"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -20,47 +18,42 @@ import (
 //   - token : 쓰기 권한 증명 (64자리 hex). 서버는 sha256(token) 만 저장한다.
 //   - 본문  : "AESB1" + IV + AES-GCM 암호문. 서버는 형식만 확인하고 내용은 볼 수 없다.
 type backupStore struct {
-	dir   string
-	max   int64
-	locks [64]sync.Mutex
+	dir string
+	max int64
+	mu  sync.Mutex // 토큰 확인과 파일 변경을 한 묶음으로 처리한다
 }
 
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func newBackupStore(dir string, max int64) *backupStore { return &backupStore{dir: dir, max: max} }
-
-func (s *backupStore) lock(id string) *sync.Mutex {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(id))
-	return &s.locks[h.Sum32()%uint32(len(s.locks))]
-}
+func tokenHash(token string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(token))) }
 
 func (s *backupStore) paths(id string) (blob, tok string) {
-	d := filepath.Join(s.dir, id[:2])
-	return filepath.Join(d, id+".bin"), filepath.Join(d, id+".tok")
+	base := filepath.Join(s.dir, id[:2], id)
+	return base + ".bin", base + ".tok"
 }
 
-func tokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
+// writeKeys: 쓰기 요청의 id 와 토큰. 형식이 틀리면 응답까지 보내고 ok=false.
+func writeKeys(w http.ResponseWriter, r *http.Request) (id, token string, ok bool) {
+	id, token = r.PathValue("id"), r.Header.Get("X-Write-Token")
+	ok = hex64.MatchString(id) && hex64.MatchString(token)
+	if !ok {
+		httpError(w, http.StatusBadRequest, "bad id or token")
+	}
+	return id, token, ok
 }
 
 // checkToken: 기존 백업이 있으면 토큰이 맞아야 한다. 없으면 이번 토큰으로 새로 만든다.
-func (s *backupStore) checkToken(tokPath, token string) (exists bool, ok bool) {
+func checkToken(tokPath, token string) (exists, ok bool) {
 	b, err := os.ReadFile(tokPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, true
 	}
-	if err != nil {
-		return true, false
-	}
-	return true, constEq(string(bytes.TrimSpace(b)), tokenHash(token))
+	return true, err == nil && constEq(strings.TrimSpace(string(b)), tokenHash(token))
 }
 
 func (s *backupStore) handlePut(w http.ResponseWriter, r *http.Request) {
-	id, token := r.PathValue("id"), r.Header.Get("X-Write-Token")
-	if !hex64.MatchString(id) || !hex64.MatchString(token) {
-		httpError(w, http.StatusBadRequest, "bad id or token")
+	id, token, ok := writeKeys(w, r)
+	if !ok {
 		return
 	}
 	if r.ContentLength > s.max {
@@ -80,30 +73,26 @@ func (s *backupStore) handlePut(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "not an encrypted backup")
 		return
 	}
-	mu := s.lock(id)
-	mu.Lock()
-	defer mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	blob, tok := s.paths(id)
-	exists, ok := s.checkToken(tok, token)
+	exists, ok := checkToken(tok, token)
 	if !ok {
 		httpError(w, http.StatusForbidden, "token mismatch")
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(blob), 0o750); err != nil {
+	err = os.MkdirAll(filepath.Dir(blob), 0o750)
+	if err == nil {
+		err = writeFileAtomic(blob, body)
+	}
+	if err == nil && !exists {
+		err = writeFileAtomic(tok, []byte(tokenHash(token)))
+	}
+	if err != nil {
 		httpError(w, http.StatusInternalServerError, "storage error")
 		return
 	}
-	if err := writeFileAtomic(blob, body, 0o640); err != nil {
-		httpError(w, http.StatusInternalServerError, "storage error")
-		return
-	}
-	if !exists {
-		if err := writeFileAtomic(tok, []byte(tokenHash(token)), 0o640); err != nil {
-			httpError(w, http.StatusInternalServerError, "storage error")
-			return
-		}
-	}
-	w.Header().Set("ETag", `"`+strconv.Itoa(len(body))+`"`)
+	w.Header().Set("ETag", fmt.Sprintf(`"%d"`, len(body)))
 	if exists {
 		w.WriteHeader(http.StatusNoContent)
 	} else {
@@ -135,16 +124,14 @@ func (s *backupStore) handleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *backupStore) handleDelete(w http.ResponseWriter, r *http.Request) {
-	id, token := r.PathValue("id"), r.Header.Get("X-Write-Token")
-	if !hex64.MatchString(id) || !hex64.MatchString(token) {
-		httpError(w, http.StatusBadRequest, "bad id or token")
+	id, token, ok := writeKeys(w, r)
+	if !ok {
 		return
 	}
-	mu := s.lock(id)
-	mu.Lock()
-	defer mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	blob, tok := s.paths(id)
-	exists, ok := s.checkToken(tok, token)
+	exists, ok := checkToken(tok, token)
 	if !exists {
 		httpError(w, http.StatusNotFound, "not found")
 		return
