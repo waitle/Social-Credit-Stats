@@ -267,3 +267,9 @@ func TestClientIPBehindProxy(t *testing.T) {
 		t.Fatal("another client must have its own limit")
 	}
 }
+
+func TestReportKeyKeepsWholeCharacters(t *testing.T) {
+	if got := clean("a"+strings.Repeat("가", 80), 60); got != "a"+strings.Repeat("가", 59) {
+		t.Fatalf("clean: %q", got)
+	}
+}

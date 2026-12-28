@@ -41,8 +41,8 @@ type reportBody struct {
 var safeCode = regexp.MustCompile(`[^a-zA-Z0-9:._#()\-가-힣 ]`)
 
 func clean(s string, maxLen int) string {
-	s = safeCode.ReplaceAllString(s, "")
-	return s[:min(len(s), maxLen)]
+	r := []rune(safeCode.ReplaceAllString(s, ""))
+	return string(r[:min(len(r), maxLen)])
 }
 
 func newReportStore(dir string) *reportStore {
