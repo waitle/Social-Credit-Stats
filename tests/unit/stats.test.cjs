@@ -119,3 +119,19 @@ test('배송 완료 기준: 주문 상태 "완료"는 배송 현황에서 제외
   assert.strictEqual(s.orderCount, 5);                                                       // 구매 내역·지출에는 모두 포함
   assert.strictEqual(s.deliveredItems, 1);
 });
+
+test('같은 날짜의 순서는 저장 순서와 무관하게 늘 같다 (주문번호 큰 것 먼저, 한 주문 안의 상품은 원래 순서)', () => {
+  const o = (id, status, date = '2026-07-01') => ({ id, status, date, items: [{ title: id + 'a' }, { title: id + 'b' }],
+    ...(status === 'shipping' && { eta: { start: '2026-07-20', end: '2026-07-20' }, protectEnd: '2026-07-12' }) });
+  const orders = [o('11', 'delivered'), o('12', 'delivered'), o('13', 'delivered', '2026-07-02'), o('21', 'shipping'), o('22', 'shipping'),
+    o('31', 'cancelled'), o('32', 'cancelled')];
+  const view = (list) => {
+    const s = AES.computeStats(Object.fromEntries(list.map((x) => ['k' + x.id, x])), { now: new Date(2026, 6, 10) });
+    return { purchases: s.purchases.map((p) => p.title), refunds: s.refunds.map((r) => r.orderId),
+      shipping: s.inProgress.map((r) => r.title), protect: s.protectSoon.map((p) => p.orderId) };
+  };
+  const expected = { purchases: ['13a', '13b', '22a', '22b', '21a', '21b', '12a', '12b', '11a', '11b'], refunds: ['32', '31'],
+    shipping: ['22a', '22b', '21a', '21b'], protect: ['22', '21'] };
+  for (const list of [orders, orders.slice().reverse(), [...orders.slice(3), ...orders.slice(0, 3)]])
+    assert.deepStrictEqual(view(list), expected);
+});

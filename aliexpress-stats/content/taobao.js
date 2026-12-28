@@ -88,8 +88,7 @@ function tbDetailTargets(force) {
     if (!inProg && since && o.date && String(o.date).slice(0, 10) < since) return false;
     return force || !o.detailAt || (inProg && Date.now() - o.detailAt > TB_DETAIL_FRESH_MS);
   });
-  rows.sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : -1));
-  return rows.map((o) => o.id);
+  return AES.newestFirst(rows).map((o) => o.id);
 }
 
 async function tbDetailOne(id) {

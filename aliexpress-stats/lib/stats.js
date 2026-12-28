@@ -70,9 +70,10 @@
   };
   const addTo = (obj, cur, amt) => { if (isFinite(amt)) obj[cur] = (obj[cur] || 0) + amt; },
     avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-  // 같은 날짜끼리의 화면 순서가 바뀌지 않도록 비교식을 그대로 둔다
   const sumQty = (its) => (its || []).reduce((s, it) => s + qtyOf(it), 0),
-    cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0), byDateDesc = (a, b) => ((b.date || '') > (a.date || '') ? 1 : -1);
+    cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0), byDateDesc = (a, b) => cmp(b.date || '', a.date || '');
+  /** 주문을 최신순으로. 크롬 저장소는 주문을 번호순으로 돌려줘 받은 순서가 남지 않으므로 같은 날짜는 주문번호로 정한다 */
+  const newestFirst = (orders) => orders.sort((a, b) => byDateDesc(a, b) || cmp(b.id || '', a.id || ''));
 
   function groupByTracking(rows) {   // 운송장 번호가 같은 서로 다른 주문들 → [{ no, carrier, orderIds, members }] (큰 묶음 먼저)
     const noOf = (r) => {
@@ -112,7 +113,7 @@
   function computeStats(ordersMap, opts) {
     opts = opts || {};
     const now = opts.now || new Date(), co = opts.catOverrides || {};
-    let all = Object.values(ordersMap || {}), refundOnly = [];
+    let all = newestFirst(Object.values(ordersMap || {})), refundOnly = [];
     const clsOf = (o) => (o.status && o.status !== 'unknown' ? o.status : classifyStatus(o.statusText));
     const active = (o) => clsOf(o) === 'pending_ship' || clsOf(o) === 'shipping',
       cancelled = (o) => clsOf(o) === 'cancelled' || clsOf(o) === 'refund', first = (o) => (o.items || [])[0] || {};
@@ -320,7 +321,7 @@
       protectDays: s.protectDays != null ? s.protectDays : 7, customsLimit: s.customsLimit || 150 }, extra || {});
   }
 
-  Object.assign(AES, { qtyOf, TOPUP_RE, statsOptions, CATEGORIES, categorize, isTicket, groupByTracking,
+  Object.assign(AES, { qtyOf, TOPUP_RE, statsOptions, CATEGORIES, categorize, isTicket, newestFirst, groupByTracking,
     computeStats });
   if (typeof module !== 'undefined' && module.exports) module.exports = AES;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
