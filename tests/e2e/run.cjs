@@ -3,28 +3,13 @@
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
-const { chromium } = require('playwright');
 const { startMockAli, ALL } = require('./mock-ali.cjs');
+const H = require('./helpers.cjs');
+const { ROOT, EXT, TMP, step, storage, inPanel, shadowClick, setInput, waitPanel } = H;
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const EXT = path.join(ROOT, 'aliexpress-stats');
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aes-e2e-'));
 const ALI_PORT = 8443, SRV_PORT = 18091;
-const results = [];
-const step = async (name, fn) => {
-  const t0 = Date.now();
-  try { await fn(); results.push(['PASS', name, Date.now() - t0]); console.log(`PASS  ${name} (${Date.now() - t0}ms)`); }
-  catch (e) { results.push(['FAIL', name, Date.now() - t0, e.message]); console.log(`FAIL  ${name}\n      ${e.message.split('\n').join('\n      ')}`); }
-};
-
-function certs() {
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(TMP, 'key.pem'), '-out', path.join(TMP, 'cert.pem'), '-days', '2',
-    '-subj', '/CN=www.aliexpress.com', '-addext', 'subjectAltName=DNS:www.aliexpress.com,DNS:acs.aliexpress.com'], { stdio: 'ignore' });
-  return { key: fs.readFileSync(path.join(TMP, 'key.pem')), cert: fs.readFileSync(path.join(TMP, 'cert.pem')) };
-}
 
 async function startGoServer() {
   try { execFileSync('go', ['version'], { stdio: 'ignore' }); } catch (_) { return null; }
@@ -36,32 +21,16 @@ async function startGoServer() {
   p.kill(); throw new Error('Go 서버가 뜨지 않음');
 }
 
-const launch = (extDir, profile) => chromium.launchPersistentContext(profile, {
-  headless: false, ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
-  args: ['--no-sandbox', '--headless=new', '--ignore-certificate-errors', '--no-proxy-server',
-    `--host-resolver-rules=MAP *.aliexpress.com 127.0.0.1:${ALI_PORT}`, `--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`]
-});
-const sw = async (ctx) => ctx.serviceWorkers()[0] || ctx.waitForEvent('serviceworker');
-const panelText = (page) => page.evaluate(() => document.getElementById('aes-host').shadowRoot.querySelector('.panel').innerText);
-const shadowClick = (page, sel) => page.evaluate((s) => { const e = document.getElementById('aes-host').shadowRoot.querySelector(s); if (e) e.click(); return !!e; }, sel);
-async function waitPanel(page, re, ms = 20000) {
-  const t0 = Date.now(); let t = '';
-  while (Date.now() - t0 < ms) { try { t = await panelText(page); if (re.test(t)) return t; } catch (_) {} await page.waitForTimeout(200); }
-  throw new Error(`패널에 ${re} 가 나타나지 않음\n${t.slice(0, 600)}`);
-}
+const launch = H.launcher('aliexpress.com', ALI_PORT);
 const idle = (t) => /(목록|추가분 확인) (완료|빠른)|취소됨/.test(t) && !/불러오는 중|확인 중…|조회 중…|새로고침 중…/.test(t);
-async function waitIdle(page, ms = 25000) {
-  const t0 = Date.now(); let t = '';
-  while (Date.now() - t0 < ms) { try { t = await panelText(page); if (idle(t)) return t; } catch (_) {} await page.waitForTimeout(200); }
-  throw new Error('로딩이 끝나지 않음\n' + t.slice(-500));
-}
+const waitIdle = (page) => H.waitIdle(page, idle);
 
-(async () => {
-  const { srv, stats } = await startMockAli({ ...certs(), port: ALI_PORT });
+H.runE2E(async () => {
+  const { srv, stats } = await startMockAli({ ...H.certs('www.aliexpress.com', 'acs.aliexpress.com'), port: ALI_PORT });
   let goSrv = null;
   try { goSrv = await startGoServer(); } catch (e) { console.log('Go 서버 건너뜀:', e.message); }
-  const profile = path.join(TMP, 'profile');
-  let ctx = await launch(EXT, profile);
+  const ctx = await launch('profile');
+  const w = await H.swOf(ctx);
   let dialogs = [], answer = true;
   const openIndex = async () => {
     const page = await ctx.newPage();
@@ -80,11 +49,10 @@ async function waitIdle(page, ms = 25000) {
     const t = await waitPanel(page, /수집된 주문/);
     assert.doesNotMatch(t, /불러오는 중|조회 중|새로고침 중|저장됨/);
     await shadowClick(page, '[data-act="more"]');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('aes-host').shadowRoot.querySelector('[data-input="auto"]').checked), false);
+    assert.strictEqual(await inPanel(page, (r) => r.querySelector('[data-input="auto"]').checked), false);
     await page.close();
     // 이후 단계는 자동 실행을 켠 상태로 확인한다
-    const w = await sw(ctx);
-    await w.evaluate(async () => { const { settings } = await chrome.storage.local.get('settings'); settings.auto = true; await chrome.storage.local.set({ settings }); });
+    await H.patchSettings(ctx, { auto: true });
     stats.listPosts = 0;
   });
 
@@ -128,7 +96,7 @@ async function waitIdle(page, ms = 25000) {
     const { page } = await openIndex();
     await waitIdle(page);
     dialogs = []; const before = stats.listPosts;
-    await page.evaluate(() => { const el = document.getElementById('aes-host').shadowRoot.querySelector('[data-input="period"]'); el.value = '3m'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await setInput(page, '[data-input="period"]', '3m');
     await page.waitForTimeout(400);
     await waitIdle(page);
     assert.strictEqual(dialogs.length, 1); assert.match(dialogs[0], /최근 3달/);
@@ -150,16 +118,15 @@ async function waitIdle(page, ms = 25000) {
   await step('전체 선택 → 경고 거절 → 기간 유지, 다시 선택 → 확인 → 27건 저장', async () => {
     const { page } = await openIndex();
     await waitIdle(page);
-    const sel = (v) => page.evaluate((v) => { const el = document.getElementById('aes-host').shadowRoot.querySelector('[data-input="period"]'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+    const sel = (v) => setInput(page, '[data-input="period"]', v);
     answer = false; dialogs = [];
     await sel('all'); await page.waitForTimeout(400);
     assert.strictEqual(dialogs.length, 1);
-    const w = await sw(ctx);
-    assert.strictEqual((await w.evaluate(() => chrome.storage.local.get('settings'))).settings.period, '3m');
+    assert.strictEqual((await storage(ctx, 'settings')).settings.period, '3m');
     answer = true; dialogs = [];
     await sel('all'); await page.waitForTimeout(400); await waitIdle(page);
     await page.waitForTimeout(800);
-    const st = await w.evaluate(() => chrome.storage.local.get(['orders', 'settings']));
+    const st = await storage(ctx, ['orders', 'settings']);
     assert.strictEqual(Object.keys(st.orders).length, ALL.length);
     assert.strictEqual(st.settings.coverage.from, 'all');
     await page.close();
@@ -173,23 +140,20 @@ async function waitIdle(page, ms = 25000) {
     const [np] = await Promise.all([ctx.waitForEvent('page'), shadowClick(page, 'a.row')]);
     assert.match(np.url(), /\/p\/order\/detail\.html\?orderId=\d{16}/);
     await np.close();
-    await page.evaluate(() => { const el = document.getElementById('aes-host').shadowRoot.querySelector('select[data-cat]'); el.value = '반려동물'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await setInput(page, 'select[data-cat]', '반려동물');
     await page.waitForTimeout(800);
-    const st = await (await sw(ctx)).evaluate(() => chrome.storage.local.get('settings'));
+    const st = await storage(ctx, 'settings');
     assert.ok(Object.values(st.settings.catOverrides || {}).includes('반려동물'));
     await page.close();
   });
 
   await step('툴바 배지 + 팝업 요약', async () => {
-    const w = await sw(ctx);
     await w.evaluate(() => refreshBadge());
     const badge = await w.evaluate(() => chrome.action.getBadgeText({}));
-    const st = await w.evaluate(() => chrome.storage.local.get('orders'));
+    const st = await storage(ctx, 'orders');
     const n = Object.values(st.orders).filter((o) => o.status === 'shipping' || o.status === 'pending_ship').length;
     assert.strictEqual(badge, String(n));
-    const id = new URL(w.url()).host;
-    const p = await ctx.newPage();
-    await p.goto(`chrome-extension://${id}/popup/popup.html`);
+    const p = await H.openExtPage(ctx, 'popup/popup.html');
     await p.waitForTimeout(500);
     const t = await p.evaluate(() => document.body.innerText);
     assert.match(t, /구매자 보호 기간 임박/); assert.match(t, /배송 중/); assert.match(t, /잔여 환불 예정 금액/);
@@ -197,7 +161,6 @@ async function waitIdle(page, ms = 25000) {
   });
 
   await step('알림: 배송 완료로 바뀌면 크롬 알림', async () => {
-    const w = await sw(ctx);
     await w.evaluate(() => checkNotifications());                     // 기준점
     const n = await w.evaluate(async () => {
       const { orders } = await chrome.storage.local.get('orders');
@@ -213,7 +176,7 @@ async function waitIdle(page, ms = 25000) {
 
   await step('백그라운드 자동 갱신 (UI 없는 탭)', async () => {
     const before = stats.listPosts;
-    const r = await (await sw(ctx)).evaluate(() => runBackgroundRefresh());
+    const r = await w.evaluate(() => runBackgroundRefresh());
     assert.strictEqual(r, 'done');
     assert.ok(stats.listPosts > before, '목록 재요청');
   });
@@ -221,8 +184,7 @@ async function waitIdle(page, ms = 25000) {
   if (goSrv) {
     const base = `http://127.0.0.1:${SRV_PORT}`;
     await step('중앙 서버: 원격 설정 수신 + 익명 상태 보고', async () => {
-      const w = await sw(ctx);
-      await w.evaluate(async (b) => { const { settings } = await chrome.storage.local.get('settings'); settings.server = { url: b, telemetry: true }; await chrome.storage.local.set({ settings }); }, base);
+      await H.patchSettings(ctx, { server: { url: base, telemetry: true } });
       const cfg = await w.evaluate(() => fetchServerConfig());
       assert.strictEqual(cfg.latestVersion, '0.0.1');
       await w.evaluate(async () => { for (let i = 0; i < 3; i++) await queueHealth({ v: '2.0.0', kind: 'list', list: 'done' }); return flushHealth(); });
@@ -230,10 +192,7 @@ async function waitIdle(page, ms = 25000) {
       assert.ok(s.items.some((x) => x.key === 'v=2.0.0|list=done' && x.count === 3));
     });
     await step('중앙 서버: 암호화 백업 → 데이터 삭제 → 복원', async () => {
-      const w = await sw(ctx);
-      const id = new URL(w.url()).host;
-      const p = await ctx.newPage();
-      await p.goto(`chrome-extension://${id}/options/options.html`);
+      const p = await H.openExtPage(ctx, 'options/options.html');
       await p.fill('#pass', 'e2e test passphrase');
       await p.click('#bkUp');
       await p.waitForFunction(() => /백업 완료|실패|없습니다/.test(document.getElementById('bkStatus').textContent), null, { timeout: 30000 });
@@ -241,12 +200,12 @@ async function waitIdle(page, ms = 25000) {
       const files = fs.readdirSync(path.join(TMP, 'srv', 'backups')).flatMap((d) => fs.readdirSync(path.join(TMP, 'srv', 'backups', d)));
       const blob = fs.readFileSync(path.join(TMP, 'srv', 'backups', files.find((f) => f.endsWith('.bin')).slice(0, 2), files.find((f) => f.endsWith('.bin'))));
       assert.ok(!blob.includes(Buffer.from('테스트 상품')), '서버에는 평문이 없어야 함');
-      const before = Object.keys((await w.evaluate(() => chrome.storage.local.get('orders'))).orders).length;
+      const before = Object.keys((await storage(ctx, 'orders')).orders).length;
       await w.evaluate(() => chrome.storage.local.set({ orders: {} }));
       await p.click('#bkDown');
       await p.waitForFunction(() => /복원 완료|실패|없습니다|다르/.test(document.getElementById('bkStatus').textContent), null, { timeout: 30000 });
       assert.match(await p.textContent('#bkStatus'), /복원 완료/);
-      const after = Object.keys((await w.evaluate(() => chrome.storage.local.get('orders'))).orders).length;
+      const after = Object.keys((await storage(ctx, 'orders')).orders).length;
       assert.strictEqual(after, before);
       await p.close();
     });
@@ -258,8 +217,8 @@ async function waitIdle(page, ms = 25000) {
   await step('자동 업데이트: 디스크의 새 버전 감지 → 다시 로드 결정', async () => {
     const copy = path.join(TMP, 'ext-copy');
     fs.cpSync(EXT, copy, { recursive: true });
-    const c2 = await launch(copy, path.join(TMP, 'profile2'));
-    const w1 = await sw(c2);
+    const c2 = await launch('profile2', copy);
+    const w1 = await H.swOf(c2);
     const v1 = await w1.evaluate(() => chrome.runtime.getManifest().version);
     const mf = JSON.parse(fs.readFileSync(path.join(copy, 'manifest.json'), 'utf8'));
     mf.version = v1.split('.').map((x, i) => (i === 2 ? String(+x + 1) : x)).join('.');
@@ -269,8 +228,7 @@ async function waitIdle(page, ms = 25000) {
     const same = await w1.evaluate(async () => { const m = chrome.runtime.getManifest(); return cmpVersion(m.version, m.version); });
     assert.strictEqual(same, 0);
     // 설정 페이지의 업데이트 안내: 디스크 버전과 실행 중 버전을 구분해서 다음에 할 일을 알려준다
-    const opt = await c2.newPage();
-    await opt.goto(`chrome-extension://${new URL(w1.url()).host}/options/options.html`);
+    const opt = await H.openExtPage(c2, 'options/options.html');
     const msg = (info, self) => opt.evaluate(([i, s]) => describeUpdate({ info: i, self: s }), [info, self]);
     assert.match(await msg({ available: false, latest: '2.0.0' }, null), /최신 버전입니다/);
     assert.match(await msg({ available: true, latest: '2.1.0' }, { reload: true, disk: '2.1.0', running: '2.0.0', unpacked: true }), /곧 다시 로드/);
@@ -284,7 +242,4 @@ async function waitIdle(page, ms = 25000) {
 
   srv.close();
   if (goSrv) goSrv.kill();
-  const fail = results.filter((r) => r[0] === 'FAIL').length;
-  console.log(`\n${results.length - fail}/${results.length} 통과`);
-  process.exit(fail ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(1); });
+});

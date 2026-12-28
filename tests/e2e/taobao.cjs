@@ -2,46 +2,17 @@
 // 실행: node tests/e2e/taobao.cjs   (playwright 필요)
 'use strict';
 const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const { chromium } = require('playwright');
 const { startMockTaobao, ORDERS } = require('./mock-taobao.cjs');
+const H = require('./helpers.cjs');
+const { step, panelText, inPanel, shadowClick, setInput, waitPanel } = H;
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const EXT = path.join(ROOT, 'aliexpress-stats');
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aes-tb-e2e-'));
 const PORT = 8444;
-const results = [];
-const step = async (name, fn) => {
-  const t0 = Date.now();
-  try { await fn(); results.push(['PASS', name]); console.log(`PASS  ${name} (${Date.now() - t0}ms)`); }
-  catch (e) { results.push(['FAIL', name]); console.log(`FAIL  ${name}\n      ${String(e.message).split('\n').join('\n      ')}`); }
-};
 
-function certs() {
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(TMP, 'key.pem'), '-out', path.join(TMP, 'cert.pem'), '-days', '2',
-    '-subj', '/CN=buyertrade.taobao.com', '-addext', 'subjectAltName=DNS:buyertrade.taobao.com,DNS:trade.taobao.com,DNS:h5api.m.taobao.com'], { stdio: 'ignore' });
-  return { key: fs.readFileSync(path.join(TMP, 'key.pem')), cert: fs.readFileSync(path.join(TMP, 'cert.pem')) };
-}
-const panelText = (page) => page.evaluate(() => document.getElementById('aes-host').shadowRoot.querySelector('.panel').innerText);
-const shadowClick = (page, sel) => page.evaluate((s) => { const e = document.getElementById('aes-host').shadowRoot.querySelector(s); if (e) e.click(); return !!e; }, sel);
-async function waitPanel(page, re, ms = 25000) {
-  const t0 = Date.now(); let t = '';
-  while (Date.now() - t0 < ms) { try { t = await panelText(page); if (re.test(t)) return t; } catch (_) {} await page.waitForTimeout(200); }
-  throw new Error(`패널에 ${re} 가 나타나지 않음\n${t.slice(0, 800)}`);
-}
-
-(async () => {
-  const { srv, stats, ctl } = await startMockTaobao({ ...certs(), port: PORT });
-  const ctx = await chromium.launchPersistentContext(path.join(TMP, 'profile'), {
-    headless: false, ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
-    args: ['--no-sandbox', '--headless=new', '--ignore-certificate-errors', '--no-proxy-server',
-      `--host-resolver-rules=MAP *.taobao.com 127.0.0.1:${PORT}`, `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`]
-  });
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
-  const extId = new URL(sw.url()).host;
+H.runE2E(async () => {
+  const key = H.certs('buyertrade.taobao.com', 'trade.taobao.com', 'h5api.m.taobao.com');
+  const { srv, stats, ctl } = await startMockTaobao({ ...key, port: PORT });
+  const ctx = await H.launcher('taobao.com', PORT)('profile');
+  const sw = await H.swOf(ctx);
   const dialogs = [];
   const open = async () => {
     const page = await ctx.newPage();
@@ -50,7 +21,7 @@ async function waitPanel(page, re, ms = 25000) {
     await page.goto('https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm');
     return { page, errs };
   };
-  const storage = (keys) => sw.evaluate((k) => chrome.storage.local.get(k), keys);
+  const storage = (keys) => H.storage(ctx, keys);
 
   await step('패널이 타오바오로 표시되고, 열기만 해서는 조회하지 않는다', async () => {
     const { page } = await open();
@@ -59,8 +30,8 @@ async function waitPanel(page, re, ms = 25000) {
     await page.waitForTimeout(1500);
     assert.strictEqual(stats.detailPosts, 0, '자동으로 상세를 조회하면 안 됨');
     // 강조색은 타오바오 주황, 경고용 빨강은 그대로
-    const col = await page.evaluate(() => {
-      const r = document.getElementById('aes-host').shadowRoot, w = r.querySelector('.w');
+    const col = await inPanel(page, (r) => {
+      const w = r.querySelector('.w');
       return { w: w.className, fab: getComputedStyle(r.querySelector('.fab')).backgroundColor, red: getComputedStyle(w).getPropertyValue('--red').trim() };
     });
     assert.strictEqual(col.fab, 'rgb(255, 80, 0)', JSON.stringify(col));
@@ -116,7 +87,7 @@ async function waitPanel(page, re, ms = 25000) {
     const { page } = await open();
     await waitPanel(page, /타오바오 주문 통계/);
     await page.waitForTimeout(800);
-    await page.evaluate(() => { const s = document.getElementById('aes-host').shadowRoot.querySelector('[data-input="period"]'); s.value = '3m'; s.dispatchEvent(new Event('input', { bubbles: true })); });
+    await setInput(page, '[data-input="period"]', '3m');
     await waitPanel(page, /목록 완료|추가분 확인 완료/, 30000);
     assert.ok(stats.pages[2] >= 1, '2페이지 요청');
     const r = await storage(['tb_orders', 'tb_settings']);
@@ -127,8 +98,7 @@ async function waitPanel(page, re, ms = 25000) {
   });
 
   await step('팝업: 알리·타오바오 전환 (타오바오 주황, 선택 기억)', async () => {
-    const page = await ctx.newPage();
-    await page.goto(`chrome-extension://${extId}/popup/popup.html`);
+    const page = await H.openExtPage(ctx, 'popup/popup.html');
     // 알리 주문이 없으면 처음부터 타오바오 화면
     await page.waitForFunction(() => /배송 대기·진행/.test(document.body.innerText), null, { timeout: 10000 });
     const look = () => page.evaluate(() => ({
@@ -169,7 +139,7 @@ async function waitPanel(page, re, ms = 25000) {
     const { page } = await open();
     await waitPanel(page, /타오바오 주문 통계/);
     await page.waitForTimeout(800);
-    await page.evaluate(() => { const h = document.getElementById('aes-host').shadowRoot; const s = h.querySelector('[data-input="period"]'); s.value = '1w'; s.dispatchEvent(new Event('input', { bubbles: true })); });
+    await setInput(page, '[data-input="period"]', '1w');
     await shadowClick(page, '[data-act="loadall"]');
     await waitPanel(page, /목록을 불러오지 못했습니다|오류로 멈췄습니다/, 40000);
     const r = await storage(['tb_orders']);
@@ -187,21 +157,19 @@ async function waitPanel(page, re, ms = 25000) {
     let t = await waitPanel(page, /TR-OUT-2/);
     assert.match(t, /테스트 상품 2/, '원문도 함께 표시');
     await sw.evaluate(() => chrome.storage.local.set({ trSettings: { enabled: true, mode: 'replace' } }));
-    const tis = () => page.evaluate(() => [...document.getElementById('aes-host').shadowRoot.querySelectorAll('.row .ti')].map((e) => e.innerText));
-    let ti = await tis();
-    for (let i = 0; i < 40 && ti.some((x) => /테스트 상품 2/.test(x)); i++) { await page.waitForTimeout(150); ti = await tis(); }
+    const tis = () => inPanel(page, (r) => [...r.querySelectorAll('.row .ti')].map((e) => e.innerText));
+    let ti;
+    await H.until(page, async () => { ti = await tis(); return !ti.some((x) => /테스트 상품 2/.test(x)); }, 6000);
     assert.ok(ti.includes('TR-OUT-2') && !ti.some((x) => /테스트 상품 2/.test(x)), '대체 모드: ' + ti.join('|'));
     await sw.evaluate(() => chrome.storage.local.set({ trSettings: { enabled: false, mode: 'below' } }));
-    const t0 = Date.now();
-    while (Date.now() - t0 < 5000 && /TR-OUT-2/.test(await panelText(page))) await page.waitForTimeout(150);
+    await H.until(page, async () => !/TR-OUT-2/.test(await panelText(page)), 5000);
     assert.doesNotMatch(await panelText(page), /TR-OUT-2/, '끄면 번역이 사라짐');
     await sw.evaluate(() => chrome.storage.local.remove(['trSettings', 'trCache']));
     await page.close();
   });
 
   await step('설정 페이지: 번역 항목이 저장된다', async () => {
-    const page = await ctx.newPage();
-    await page.goto(`chrome-extension://${extId}/options/options.html`);
+    const page = await H.openExtPage(ctx, 'options/options.html');
     await page.check('#trOn');
     assert.strictEqual(await page.inputValue('#trMode'), 'replace', '기본 표시 방식은 번역으로 대체');
     await page.selectOption('#trMode', 'below');
@@ -213,8 +181,4 @@ async function waitPanel(page, re, ms = 25000) {
   });
 
   await ctx.close(); srv.close();
-  fs.rmSync(TMP, { recursive: true, force: true });
-  const failed = results.filter((r) => r[0] === 'FAIL');
-  console.log(`\n${results.length - failed.length}/${results.length} passed`);
-  process.exit(failed.length ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+});
