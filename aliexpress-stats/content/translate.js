@@ -1,11 +1,12 @@
 // 상품명 번역 (크롬 내장 Translator API, 기기 안에서 실행 — 상품명이 외부로 나가지 않는다)
-// 설정: chrome.storage.local.trSettings = { enabled, mode: 'replace' | 'replace' }  (설정 페이지에서 조작)
+// 설정: chrome.storage.local.trSettings = { enabled, mode: 'replace' | 'below' }  (설정 페이지에서 조작)
 // 캐시: chrome.storage.local.trCache = { 원문: 번역 }  (알리/타오바오 공용, 최대 TR_MAX 건)
 // 모델 내려받기는 사용자 클릭이 필요해서 설정 페이지에서 한다. 여기서는 이미 받은 모델('available')만 쓴다.
 'use strict';
 const TR_MAX = 4000;
 const TR_TARGET = 'ko';
-const TR = { cfg: { enabled: false, mode: 'replace' }, cache: {}, status: 'off', busy: false, tried: new Set(), dirty: 0 };
+const trConfig = (saved) => ({ enabled: false, mode: 'replace', ...saved });
+const TR = { cfg: trConfig(), cache: {}, status: 'off', busy: false, tried: new Set(), dirty: 0 };
 
 /** 원문 언어를 간단히 추정: 한글이 있으면 번역하지 않는다 / 한자는 중국어 / 라틴 문자는 영어 */
 function trLang(text) {
@@ -34,12 +35,12 @@ async function trGet(src) {
 async function trInit() {
   try {
     const r = await chrome.storage.local.get(['trSettings', 'trCache']);
-    TR.cfg = Object.assign({ enabled: false, mode: 'replace' }, r.trSettings || {});
+    TR.cfg = trConfig(r.trSettings);
     TR.cache = r.trCache || {};
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
       let any = false;
-      if (ch.trSettings) { TR.cfg = Object.assign({ enabled: false, mode: 'replace' }, ch.trSettings.newValue || {}); TR.tried.clear(); any = true; }
+      if (ch.trSettings) { TR.cfg = trConfig(ch.trSettings.newValue); TR.tried.clear(); any = true; }
       if (ch.trCache && !TR.busy) { TR.cache = ch.trCache.newValue || {}; if (!ch.trCache.newValue) TR.tried.clear(); any = true; }
       if (any) { scheduleRender(); trKick(); }
     });

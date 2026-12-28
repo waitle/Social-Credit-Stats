@@ -1,5 +1,4 @@
 // 알리 주문 통계 - 표시 형식 (금액, 날짜, 배지)
-// 콘텐츠 스크립트들은 같은 스코프를 공유한다 (manifest 순서대로 로드). 실제 초기화는 main.js 에서만 한다.
 'use strict';
 /* ---------------------------- 포맷 ---------------------------- */
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,3 +41,6 @@ function dday(r) {
 }
 const STATUS_BADGE = { pending_ship: ['배송 전', 'b-wait'], shipping: ['배송 중', 'b-ship'], delivered: ['배송 완료', 'b-done'], cancelled: ['취소', 'b-cancel'], refund: ['환불', 'b-cancel'], unpaid: ['결제대기', 'b-cancel'], event: ['이벤트', 'b-cancel'], unknown: ['?', 'b-cancel'] };
 const badge = (s) => { const [t, c] = STATUS_BADGE[s] || STATUS_BADGE.unknown; return `<span class="badge ${c}">${t}</span>`; };
+const kpi = (label, value, sub, cls) => `<div class="kpi${cls ? ' ' + cls : ''}"><div class="l">${label}</div>` +
+  `<div class="v">${value}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+const protectLeft = (days) => (days <= 0 ? '오늘 종료' : 'D-' + days);

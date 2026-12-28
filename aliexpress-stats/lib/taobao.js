@@ -181,6 +181,8 @@
       Object.assign({ currency: 'KRW', rates: rate ? { CNY: rate } : {} }, extra || {})), { cnyRate: rate || null,
         cnyRateAuto: !(settings && settings.cnyRate > 0) });
   }
+  AES.siteStats = (site, orders, settings, extra) =>
+    AES.computeStats(orders, (site === 'taobao' ? statsOptionsFor(settings, orders, extra) : AES.statsOptions(settings, extra)));
   // 위안으로만 남은(원화 실결제액을 모르는) 주문 수. 결제 전 취소는 제외, 환불된 주문은 환불 금액이 추정치
   const estimatedCount = (ordersMap) =>
     Object.values(ordersMap || {})

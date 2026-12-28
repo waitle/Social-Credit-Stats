@@ -429,7 +429,13 @@
     out.updated = Date.now();
     return out;
   }
+  function restoreOrders(orders, backup) {   // 백업의 주문을 지금 주문에 합친다 (최신 상태 우선) → 백업에 든 주문 수
+    const list = Object.values(backup || {}).filter((o) => o && o.id);
+    for (const o of list) orders[o.id] = orders[o.id] ? mergeOrder(o, orders[o.id]) : o;
+    return list.length;
+  }
   Object.assign(AES, { DELIVERED_EVENT, pickTracking, pickPayment, scrapeDom, itemFromObject, subtreeStrings,
-    findListMeta, extractFromJson, extractDetail, parseResponseText, findNode, itemKey, mergeItems, mergeOrder });
+    findListMeta, extractFromJson, extractDetail, parseResponseText, findNode, itemKey, mergeItems, mergeOrder,
+    restoreOrders });
   if (typeof module !== 'undefined' && module.exports) module.exports = AES;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

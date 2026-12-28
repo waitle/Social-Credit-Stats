@@ -1,5 +1,4 @@
 // 알리 주문 통계 - 목록 불러오기: 빠른 모드(페이지 mtop 클라이언트 재사용) / 화면 방식 대체
-// 콘텐츠 스크립트들은 같은 스코프를 공유한다 (manifest 순서대로 로드). 실제 초기화는 main.js 에서만 한다.
 'use strict';
 /* ---------------------------- 네트워크 직접 호출 (페이지의 lib.mtop 클라이언트 이용) ---------------------------- */
 const pendingCalls = new Map();
@@ -288,7 +287,7 @@ async function loadByClicks() {
 async function loadAll(opts = {}) {
   if (state.loading) return;
   releaseHold();
-  let key = state.settings.period || '1w';
+  let key = currentPeriod();
   if (opts.background && needsConfirm(key)) key = '1w';                // 백그라운드 갱신: 경고창 없이 저장된 범위의 추가분만
   else if (!opts.confirmed && needsConfirm(key) && !confirmHeavy(periodInfo(key)[1])) {
     if (!opts.auto) { state.progress = '취소됨'; render(); return; }

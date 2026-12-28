@@ -1,12 +1,20 @@
 // 알리 주문 통계 - 기본 상수, 상태, 조회 기간, 저장소, 주문 병합 반영
 // 콘텐츠 스크립트들은 같은 스코프를 공유한다 (manifest 순서대로 로드). 실제 초기화는 main.js 에서만 한다.
 'use strict';
+const IS_TB = /(^|\.)taobao\.com$/i.test(location.hostname);
+/** 사이트별 저장 키 접두사: 알리는 예전 그대로(orders/settings/counts), 타오바오는 tb_ 로 분리해 서로 섞이지 않는다 */
+const SITE = IS_TB ? { id: 'taobao', prefix: 'tb_', name: '타오바오' } : { id: 'ali', prefix: '', name: '알리' };
+const isListPage = () => (IS_TB ? /\/trade\/itemlist\//i : /\/p\/order\/index/i).test(location.pathname);
 const DETAIL_PATH = /\/p\/order\/detail/i.test(location.pathname);
 const TRACK_PATH = /\/p\/tracking\//i.test(location.pathname);                       // "배송 조회" 화면
 const DETAIL_AUTO = (DETAIL_PATH || TRACK_PATH) && /[?&]aesAuto=1/.test(location.search);    // 백그라운드 탭: 상세/배송 조회 화면에서 예상 배송일·운송장 읽기
 const LIST_AUTO = /\/p\/order\/index/i.test(location.pathname) && /[?&]aesAuto=list/.test(location.search);   // 백그라운드 탭: 자동 갱신
 const K = { orders: SITE.prefix + 'orders', settings: SITE.prefix + 'settings', counts: SITE.prefix + 'counts' };   // 저장 키 (사이트별)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function tellBackground(msg) { try { chrome.runtime.sendMessage(msg); } catch (_) {} }
+/** 페이지를 새로 열면서 다음 페이지에 한 번만 넘기는 값 */
+const setOnce = (key, value) => { try { sessionStorage.setItem(key, value); } catch (_) {} };
+const takeOnce = (key) => { try { const v = sessionStorage.getItem(key); sessionStorage.removeItem(key); return v; } catch (_) { return null; } };
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 const NOISE_URL = /recommend|cart\.count|cookie\.render/i;
 
@@ -24,6 +32,7 @@ const PERIODS = [['1w', '최근 1주일', 7], ['2w', '최근 2주일', 14], ['1m
 const periodInfo = (k) => PERIODS.find((p) => p[0] === k) || PERIODS[0];
 const isoDaysAgo = (d) => { const t = new Date(); t.setHours(0, 0, 0, 0); t.setDate(t.getDate() - d); return AES.toISO(t); };
 const addDaysISO = (iso, d) => { const t = AES.fromISO(iso); t.setDate(t.getDate() + d); return AES.toISO(t); };
+const currentPeriod = () => state.settings.period || '1w';
 const cutoffOf = (k) => { const d = periodInfo(k)[2]; return d == null ? null : isoDaysAgo(d); };
 const isHeavy = (k) => { const d = periodInfo(k)[2]; return d == null || d >= 60; };   // 2달 이상
 /** 저장된 내역이 이 기준일까지 이미 포함하는가 (포함하면 추가분만 불러온다) */
@@ -87,17 +96,17 @@ const store = {
   async load() {
     try {
       const r = await chrome.storage.local.get([K.orders, K.settings, K.counts]);
-      r.orders = r[K.orders]; r.settings = r[K.settings]; r.counts = r[K.counts];
-      if (r.orders) {
+      const orders = r[K.orders];
+      if (orders) {
         const fresh = state.orders;                       // 저장소 로딩 중 먼저 들어온 응답은 버리지 않고 병합
-        state.orders = r.orders;
+        state.orders = orders;
         for (const id of Object.keys(fresh)) state.orders[id] = AES.mergeOrder(state.orders[id], fresh[id]);
-        state.knownAtStart = new Set(Object.keys(r.orders));
+        state.knownAtStart = new Set(Object.keys(orders));
         state.rev++;
         if (Object.keys(fresh).length) store.dirty = true;
       } else store.dirty = true;
-      if (r.counts) state.counts = r.counts;
-      if (r.settings) state.settings = { ...state.settings, ...r.settings };
+      if (r[K.counts]) state.counts = r[K.counts];
+      Object.assign(state.settings, r[K.settings]);
       delete state.settings.detailTpl; delete state.settings.trackTpl;   // 예전 버전이 저장한 요청 형식 (이제 쓰지 않음)
       if ((state.settings.defaultsV || 0) < 1) {                       // 자동 실행 기본값을 "끔"으로 바꾼 버전: 예전 기본값(켬)이 저장돼 있던 설치도 한 번만 끈다
         state.settings.auto = false; state.settings.defaultsV = 1; store.save();
@@ -147,7 +156,7 @@ function ingest(list) {
     if (!o || !o.id) continue;
     if (DETAIL_PATH && o.eta) { o.etaSrc = 'detail'; }
     const prev = state.orders[o.id];
-      const merged = AES.mergeOrder(prev, o);
+    const merged = AES.mergeOrder(prev, o);
     const a = JSON.stringify({ ...merged, updated: 0 }), b = JSON.stringify({ ...(prev || {}), updated: 0 });
     if (a !== b) { changed++; state.orders[o.id] = merged; }
   }

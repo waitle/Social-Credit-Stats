@@ -77,7 +77,7 @@ async function tbPages() {
 const TB_DETAIL_FRESH_MS = 6 * 3600 * 1000;
 
 function tbDetailTargets(force) {
-  const since = cutoffOf(state.settings.period || '1w');
+  const since = cutoffOf(currentPeriod());
   const rows = Object.values(state.orders).filter((o) => {
     if (!o || !o.id) return false;
     const inProg = o.status === 'pending_ship' || o.status === 'shipping';

@@ -1,5 +1,4 @@
 // 알리 주문 통계 - 주문 상세·배송 조회 정보 가져오기
-// 콘텐츠 스크립트들은 같은 스코프를 공유한다 (manifest 순서대로 로드). 실제 초기화는 main.js 에서만 한다.
 'use strict';
 /* ---------------------------- 주문 상세·배송 조회 API 직접 호출 ---------------------------- */
 // 상세·배송 조회 페이지는 HTML 의 window._page_config_.prefetch 로 API 를 부른다. 같은 형식으로 현재 페이지의 lib.mtop 에서 호출하므로 탭이 필요 없다.
@@ -207,5 +206,41 @@ function initDetailsMessages() {
     } else if (msg.type === 'detailDone') {
       const f = state.tabResolve; state.tabResolve = null; if (f) f();
     }
+  });
+}
+
+/* ---------------------------- 탭 모드: background 가 연 주문 상세·배송 조회 탭에서 도는 쪽 ---------------------------- */
+/** 상세·배송 조회 페이지에서 읽은 값을 background 로 보낸다 */
+async function runDetailAuto() {
+  const qs = new URLSearchParams(location.search);
+  const orderId = qs.get('orderId') || qs.get('tradeOrderId') || '';
+  const kind = TRACK_PATH ? 'track' : 'detail';
+  const caps = [], reqLog = [], seen = new Set();
+  window.addEventListener('message', ({ source, data: d }) => {
+    if (source !== window || !d) return;
+    const isReq = d.source === 'aes-req';
+    if (!isReq && (d.source !== 'aes-hook' || NOISE_URL.test(d.url))) return;
+    const k = isReq ? d.api + ':' + d.at : d.url + d.text.length;
+    if (seen.has(k)) return; seen.add(k);
+    if (isReq) reqLog.push({ api: d.api, opts: d.opts });
+    else caps.push({ url: d.url, text: d.text.slice(0, 400000) });
+  });
+  window.postMessage({ source: 'aes-replay' }, '*');
+  const getLines = () => (document.body ? document.body.innerText || '' : '').split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  const track = kind === 'track', t0 = Date.now();
+  let res, loadedAt = 0;
+  do {                                               // 필요한 값을 읽으면 끝. 화면은 떴는데 값이 없으면 7~8초 뒤 포기
+    await sleep(600);
+    const lines = getLines();
+    res = AES.extractDetail(orderId, lines, caps, { ref: new Date(), track });
+    if (track ? res.tracking && res.tracking.no : res.eta) break;
+    if (!loadedAt && (track ? caps.length || lines.length > 5 : lines.some((l) => l.includes(orderId)))) loadedAt = Date.now();
+  } while (Date.now() - t0 < 22000 && !(loadedAt && Date.now() - loadedAt > (track ? 8000 : 7000)));
+  const RELEVANT = /(배송|도착|예상|예정|결제|운송장|송장|delivery|deliver|arriv|estimat|ship|payment|pay with|tracking)/i;
+  const { eta, etaSrc, items, tracking, protectEnd, payment, rawLines } = res;
+  tellBackground({
+    type: 'detailResult', orderId, kind, eta, etaSrc, items, tracking, protectEnd, payment,
+    raw: track ? trackDiagOf(res, reqLog)
+      : { relevant: rawLines.concat(res.apiLines).filter((l) => /\d/.test(l) && RELEVANT.test(l)).slice(0, 25), head: rawLines.slice(0, 40) }
   });
 }

@@ -147,6 +147,15 @@
   const CAPTCHA_RE = /USER_VALIDATE|RGV587|PUNISH|X5SEC|NOCAPTCHA|CAPTCHA|SLIDE_|被挤爆|滑动|验证/i,
     isCaptcha = (text) => CAPTCHA_RE.test(String(text || ''));
   const DEFAULT_SERVER = 'https://social-credit.156048.xyz';
+  // 사이트별 주문 목록·주문 상세 주소. origin: 마지막으로 쓴 알리 도메인
+  const ALI_ORIGIN = 'https://www.aliexpress.com';
+  const listUrl = (site, origin) => (site === 'taobao'
+    ? 'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm' : `${origin || ALI_ORIGIN}/p/order/index.html`);
+  const orderUrl = (site, id, origin) => (site === 'taobao'
+    ? `https://trade.taobao.com/trade/detail/trade_order_detail.htm?biz_order_id=${encodeURIComponent(id)}`
+    : `${origin || ALI_ORIGIN}/p/order/detail.html?orderId=${encodeURIComponent(id)}`);
+  const notifyKinds = (settings) =>
+    ({ delivered: true, eta: true, refund: true, protect: true, customs: true, ...settings.notify });
   function applyRemoteConfig(cfg) {
     const compile = (arr) =>
       (Array.isArray(arr) ? arr : []).slice(0, 20).filter((x) => typeof x === 'string' && x.length <= 200)
@@ -217,7 +226,7 @@
     return res;
   }
 
-  Object.assign(AES, { CAPTCHA_RE, isCaptcha, DEFAULT_SERVER, EXTRA, applyRemoteConfig, pickProtection, pad,
+  Object.assign(AES, { CAPTCHA_RE, isCaptcha, DEFAULT_SERVER, listUrl, orderUrl, notifyKinds, EXTRA, applyRemoteConfig, pickProtection, pad,
     DAY, toISO, fromISO, epochToDate, stripHtml, firstOf, pickRe, median, parseDates, currencyOf, parseAmount,
       findMoney, moneyIn, parseMoney, classifyStatus, STATUS_LABEL, ETA_LABEL, etaOf, pickEta, parseLines });
   if (typeof module !== 'undefined' && module.exports) module.exports = AES;

@@ -1,5 +1,4 @@
 // 알리 주문 통계 - 응답 수집(훅), DOM 스캔
-// 콘텐츠 스크립트들은 같은 스코프를 공유한다 (manifest 순서대로 로드). 실제 초기화는 main.js 에서만 한다.
 'use strict';
 function scanDom(force) {
   if (IS_TB) return 0;                       // 타오바오는 화면을 읽지 않고 API 응답만 쓴다
@@ -63,17 +62,16 @@ function onHook(url, text) {
 
 /** 페이지 훅 메시지 수신, 앞서 도착한 응답 재수신, DOM 변화 감시 */
 function initCollect() {
-  window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data) return;
-    if (e.data.source === 'aes-net') {
-      state.net.push({ url: e.data.url, len: e.data.len, via: e.data.via, body: e.data.body });
-      if (state.net.length > 150) state.net.shift();
-    } else if (e.data.source === 'aes-hook') onHook(e.data.url, e.data.text);
-    else if (e.data.source === 'aes-mtop-res') { const f = pendingCalls.get(e.data.id); if (f) f(e.data); }
-    else if (e.data.source === 'aes-libinfo') state.libInfo = e.data.info;
-    else if (e.data.source === 'aes-req') {
-      const k = e.data.api + ':' + e.data.at;
-      if (!state.reqSeen.has(k)) { state.reqSeen.add(k); state.reqLog.push({ api: e.data.api, opts: e.data.opts, at: e.data.at }); if (state.reqLog.length > 80) state.reqLog.shift(); }
+  const keep = (list, item, max) => { list.push(item); if (list.length > max) list.shift(); };
+  window.addEventListener('message', ({ source, data: d }) => {
+    if (source !== window || !d) return;
+    if (d.source === 'aes-net') keep(state.net, { url: d.url, len: d.len, via: d.via, body: d.body }, 150);
+    else if (d.source === 'aes-hook') onHook(d.url, d.text);
+    else if (d.source === 'aes-mtop-res') { const done = pendingCalls.get(d.id); if (done) done(d); }
+    else if (d.source === 'aes-libinfo') state.libInfo = d.info;
+    else if (d.source === 'aes-req' && !state.reqSeen.has(d.api + ':' + d.at)) {
+      state.reqSeen.add(d.api + ':' + d.at);
+      keep(state.reqLog, { api: d.api, opts: d.opts, at: d.at }, 80);
     }
   });
   window.postMessage({ source: 'aes-replay' }, '*'); // 이 스크립트가 뜨기 전에 도착한 응답 재수신
