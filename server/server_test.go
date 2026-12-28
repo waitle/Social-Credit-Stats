@@ -199,3 +199,15 @@ func BenchmarkReport(b *testing.B) {
 		}
 	})
 }
+
+func TestBackupEtagTellsContentsApart(t *testing.T) {
+	_, h := testApp(t, 1000)
+	put := func(fill byte) string {
+		blob := append([]byte("AESB1"), bytes.Repeat([]byte{fill}, 64)...)
+		return do(h, "PUT", "/v1/backup/"+strings.Repeat("ab", 32), blob, map[string]string{"X-Write-Token": strings.Repeat("cd", 32)}).Header().Get("ETag")
+	}
+	a, b, again := put(1), put(2), put(1)
+	if a == "" || a == b || a != again {
+		t.Fatalf("etag: %s %s %s", a, b, again)
+	}
+}

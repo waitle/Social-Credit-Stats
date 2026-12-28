@@ -92,7 +92,7 @@ func (s *backupStore) handlePut(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "storage error")
 		return
 	}
-	w.Header().Set("ETag", fmt.Sprintf(`"%d"`, len(body)))
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(body)))
 	if exists {
 		w.WriteHeader(http.StatusNoContent)
 	} else {
