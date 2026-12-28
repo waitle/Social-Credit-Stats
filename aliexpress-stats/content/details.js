@@ -54,8 +54,7 @@ async function directOne(id, track) {
 async function runDirect(kind, ids, usable, apply, bump) {
   if (AES.EXTRA.flags.disableFastDetail) { state.fast[kind] = 'tabs:disabled'; return { rest: ids.slice(), captcha: false }; }
   if (state.captchaOut) return { rest: ids.slice(), captcha: true };           // 이번 갱신에서 이미 인증을 기다리다 포기함
-  await refreshLibInfo();
-  if (!state.libInfo || !state.libInfo.hooked) { state.fast[kind] = 'fail:no-lib'; return { rest: ids.slice(), captcha: false }; }
+  if (await libMissing()) { state.fast[kind] = 'fail:no-lib'; return { rest: ids.slice(), captcha: false }; }
   const rest = [];
   let captcha = false;
   const one = async (id) => {
@@ -73,8 +72,10 @@ async function runDirect(kind, ids, usable, apply, bump) {
   return { rest, captcha };
 }
 
-function applyDetail(id, res) {
-  const o = { id, source: 'detail', detailAt: Date.now(), detailRaw: { relevant: (res.apiLines || []).filter((l) => /\d/.test(l) && /(배송|도착|예상|예정|결제|운송장|송장|delivery|deliver|arriv|estimat|payment|tracking)/i.test(l)).slice(0, 25), head: [] } };
+const DETAIL_LINE = /(배송|도착|예상|예정|결제|운송장|송장|delivery|deliver|arriv|estimat|payment|tracking)/i;
+/** 상세 결과(직접 호출 또는 탭) 반영. raw: 디버그용으로 남길 원문 줄 */
+function applyDetail(id, res, raw) {
+  const o = { id, source: 'detail', detailAt: Date.now(), detailRaw: raw };
   if (res.eta) { o.eta = res.eta; o.etaSrc = 'detail'; }
   if (res.tracking) o.track = res.tracking;
   o.payAt = Date.now();                                  // 결제수단을 찾아봤다는 표시 (못 찾아도 하루 동안은 다시 읽지 않는다)
@@ -92,16 +93,27 @@ function tabFetch(ids, kind) {
   });
 }
 
+/** 진행 표시를 시작한다 → 한 건 끝날 때마다 부를 함수 */
+function startDetail(label, total) {
+  state.detail = { done: 0, total, base: 0 };
+  state.progressDetail = `${label}… 0/${total}`; render();
+  return () => { state.detail.done++; state.progressDetail = `${label}… ${state.detail.done}/${total}`; scheduleRender(); };
+}
+
 async function fetchDetails(force) {
-  if (IS_TB) return tbFetchDetails(force);
   if (state.detail || state.detailBusy) { state.detailRerun = true; return; }     // 진행 중이면 끝난 뒤 새로 발견된 주문도 이어서 처리
   state.cancelDetail = false; state.detailBusy = true;
   try {
-    do { state.detailRerun = false; state.detailMiss = 0; state.captchaOut = false; await fetchDetailsOnce(force); if (!state.cancelDetail) await fetchTrackingOnce(force); force = false; } while (state.detailRerun && !state.cancelDetail);
+    do {
+      state.detailRerun = false; state.detailMiss = 0; state.captchaOut = false;
+      await (IS_TB ? tbDetailsOnce(force) : fetchDetailsOnce(force));
+      if (!IS_TB && !state.cancelDetail) await fetchTrackingOnce(force);
+      force = false;
+    } while (state.detailRerun && !state.cancelDetail);
   } finally {
     state.detailBusy = false;
-    const miss = state.detailMiss || 0;
-    state.progressDetail = state.cancelDetail ? '배송 현황 새로고침 중단됨' : `배송 현황 새로고침 완료${miss ? ` (상세에 날짜가 없는 주문 ${miss}건)` : ''}`;
+    const miss = state.detailMiss ? ` (상세에 날짜가 없는 주문 ${state.detailMiss}건)` : '';
+    if (!IS_TB) state.progressDetail = state.cancelDetail ? '배송 현황 새로고침 중단됨' : `배송 현황 새로고침 완료${miss}`;
     render();
   }
 }
@@ -114,14 +126,12 @@ async function fetchDetailsOnce(force) {
   if (!AES.EXTRA.flags.disableFastDetail) for (const r of s.refunds) if (r.state !== 'none' && !ids.includes(r.orderId)) { const o = state.orders[r.orderId]; if (o && !o.payment && !(o.payAt && Date.now() - o.payAt < 24 * 3600 * 1000)) { ids.push(r.orderId); extra.add(r.orderId); } }
   const mainTotal = ids.length - extra.size;
   if (!ids.length) { if (force) { state.progressDetail = '새로고침할 배송 대기·진행 주문이 없습니다'; render(); } return; }
-  const total = ids.length;
-  state.detail = { done: 0, total, running: true, base: 0 };
-  const bump = () => { state.detail.done++; state.progressDetail = `배송 현황 새로고침 중… ${state.detail.done}/${total}`; scheduleRender(); };
-  state.progressDetail = `배송 현황 새로고침 중… 0/${total}`; render();
+  const bump = startDetail('배송 현황 새로고침 중', ids.length);
+  const applyDirect = (id, { res }) => applyDetail(id, res, { relevant: res.apiLines.filter((l) => /\d/.test(l) && DETAIL_LINE.test(l)).slice(0, 25), head: [] });
   try {
     // 환불 주문은 결제수단이 없어도 한 번 읽은 것으로 친다 (탭을 열지 않으므로)
     // 응답 구조를 아는데 날짜가 없으면 화면에도 없으므로 탭을 열지 않는다. 구조가 바뀐 응답만 탭으로 넘긴다.
-    const { rest, captcha } = await runDirect('detail', ids, (id, res) => extra.has(id) || !!res.eta || res.detailKnown, (id, r) => applyDetail(id, r.res), bump);
+    const { rest, captcha } = await runDirect('detail', ids, (id, res) => extra.has(id) || !!res.eta || res.detailKnown, applyDirect, bump);
     const tabs = rest.filter((id) => !extra.has(id));
     for (const id of rest) if (extra.has(id)) { bump(); if (!captcha) ingest([{ id, source: 'detail', payAt: Date.now() }]); }   // 호출이 실패해도 목록 페이지마다 다시 부르지 않게 시각을 남긴다
     if (tabs.length && !state.cancelDetail && !captcha) await tabFetch(tabs);
@@ -161,10 +171,7 @@ async function fetchTrackingOnce(force) {
   const ids = [...new Set(s.inProgress.filter((r) => r.status === 'shipping').map((r) => r.orderId))]
     .filter((id) => { const o = state.orders[id]; return force || !(o && o.trackV === 2 && o.trackAt && Date.now() - o.trackAt < trackFreshMs(o)); });
   if (!ids.length) return;
-  const total = ids.length;
-  state.detail = { done: 0, total, running: true, base: 0 };
-  const bump = () => { state.detail.done++; state.progressDetail = `운송장·배송 조회 중… ${state.detail.done}/${total}`; scheduleRender(); };
-  state.progressDetail = `운송장·배송 조회 중… 0/${total}`; render();
+  const bump = startDetail('운송장·배송 조회 중', ids.length);
   try {
     const applyDirect = (id, r) => applyTracking(id, { tracking: r.res.tracking, payment: r.res.payment, raw: trackDiagOf(r.res, [{ api: r.opts.api, opts: r.opts }]) }, 'direct');
     const { rest, captcha } = await runDirect('track', ids, (id, res) => !!(res.tracking && (res.tracking.no || res.tracking.delivered)), applyDirect, bump);
@@ -192,16 +199,9 @@ function initDetailsMessages() {
     if (msg.type === 'detail' && msg.kind === 'track') {
       // 배송 조회 화면 탭의 결과: 운송장·배송 이벤트만 반영
       if (msg.tracking && (msg.tracking.no || msg.tracking.delivered)) state.trackGot = (state.trackGot || 0) + 1;
-      applyTracking(msg.orderId, { tracking: msg.tracking, payment: msg.payment, raw: msg.raw }, 'tab');
+      applyTracking(msg.orderId, msg, 'tab');
     } else if (msg.type === 'detail') {
-      const o = { id: msg.orderId, source: 'detail', detailAt: Date.now(), detailRaw: msg.raw || null };
-      if (msg.eta) { o.eta = msg.eta; o.etaSrc = 'detail'; }
-      if (msg.tracking) o.track = msg.tracking;
-      o.payAt = Date.now();
-      if (msg.payment) o.payment = msg.payment;
-      if (msg.protectEnd) o.protectEnd = msg.protectEnd;
-      if (msg.items && msg.items.length) o.items = msg.items.map((i) => ({ id: i.id, eta: i.eta }));
-      if (state.orders[msg.orderId]) ingest([o]);
+      applyDetail(msg.orderId, msg, msg.raw || null);
     } else if (msg.type === 'detailProgress') {
       if (state.detail) { state.detail.done = (state.detail.base || 0) + msg.done; state.progressDetail = `배송 현황 새로고침 중… ${state.detail.done}/${state.detail.total}`; scheduleRender(); }
     } else if (msg.type === 'detailDone') {
