@@ -211,3 +211,30 @@ func TestBackupEtagTellsContentsApart(t *testing.T) {
 		t.Fatalf("etag: %s %s %s", a, b, again)
 	}
 }
+
+// 본문이 있는데 토큰이 없으면 아무나 새 토큰으로 가로챌 수 있다. 저장·삭제가 중간에 실패해도 토큰이 남아야 한다.
+func TestBackupKeepsOwnerWhenStorageFails(t *testing.T) {
+	app, h := testApp(t, 1000)
+	id := strings.Repeat("ab", 32)
+	owner, other := map[string]string{"X-Write-Token": strings.Repeat("cd", 32)}, map[string]string{"X-Write-Token": strings.Repeat("ef", 32)}
+	body := append([]byte("AESB1"), make([]byte, 64)...)
+	// 본문 자리에 비어 있지 않은 폴더를 두면 본문 쓰기와 삭제만 실패한다
+	blob, _ := app.backups.paths(id)
+	if err := os.MkdirAll(filepath.Join(blob, "x"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"PUT", "DELETE"} {
+		if r := do(h, method, "/v1/backup/"+id, body, owner); r.Code != 500 {
+			t.Fatalf("%s with broken storage: %d", method, r.Code)
+		}
+		if r := do(h, "PUT", "/v1/backup/"+id, body, other); r.Code != 403 {
+			t.Fatalf("other token after failed %s: %d", method, r.Code)
+		}
+	}
+	if err := os.RemoveAll(blob); err != nil {
+		t.Fatal(err)
+	}
+	if r := do(h, "PUT", "/v1/backup/"+id, body, owner); r.Code/100 != 2 {
+		t.Fatalf("owner retry: %d", r.Code)
+	}
+}

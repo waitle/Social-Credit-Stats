@@ -81,12 +81,13 @@ func (s *backupStore) handlePut(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusForbidden, "token mismatch")
 		return
 	}
+	// 토큰은 본문보다 먼저 쓰고 나중에 지운다. 중간에 실패해도 토큰 없는 본문이 남아 남이 새 토큰을 정하는 일이 없다
 	err = os.MkdirAll(filepath.Dir(blob), 0o750)
-	if err == nil {
-		err = writeFileAtomic(blob, body)
-	}
 	if err == nil && !exists {
 		err = writeFileAtomic(tok, []byte(tokenHash(token)))
+	}
+	if err == nil {
+		err = writeFileAtomic(blob, body)
 	}
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "storage error")
@@ -140,7 +141,10 @@ func (s *backupStore) handleDelete(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusForbidden, "token mismatch")
 		return
 	}
-	_ = os.Remove(blob)
+	if err := os.Remove(blob); err != nil && !errors.Is(err, os.ErrNotExist) {
+		httpError(w, http.StatusInternalServerError, "storage error")
+		return
+	}
 	_ = os.Remove(tok)
 	w.WriteHeader(http.StatusNoContent)
 }
