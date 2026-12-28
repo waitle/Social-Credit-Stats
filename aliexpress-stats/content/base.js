@@ -93,7 +93,9 @@ function mergeCoverage(newFrom) {
 function touchOrders() { store.dirty = true; state.rev++; }
 const store = {
   dirty: false,                                     // 저장 안 된 주문이 있는가 (설정만 바뀌면 주문 전체를 다시 쓰지 않는다)
-  async load() {
+  ready: null,                                      // 저장소를 다 읽으면 끝나는 약속. 그 전에 쓰면 저장돼 있던 주문이 방금 받은 것만으로 덮인다
+  load() { return store.ready = store._read(); },
+  async _read() {
     try {
       const r = await chrome.storage.local.get([K.orders, K.settings, K.counts]);
       const orders = r[K.orders];
@@ -105,7 +107,7 @@ const store = {
         state.rev++;
         if (Object.keys(fresh).length) store.dirty = true;
       } else store.dirty = true;
-      if (r[K.counts]) state.counts = r[K.counts];
+      if (r[K.counts] && !state.counts) state.counts = r[K.counts];
       Object.assign(state.settings, r[K.settings]);
       delete state.settings.detailTpl; delete state.settings.trackTpl;   // 예전 버전이 저장한 요청 형식 (이제 쓰지 않음)
       if ((state.settings.defaultsV || 0) < 1) {                       // 자동 실행 기본값을 "끔"으로 바꾼 버전: 예전 기본값(켬)이 저장돼 있던 설치도 한 번만 끈다
@@ -117,6 +119,7 @@ const store = {
   locked: false,                                    // 초기화 중에는 아무것도 저장하지 않는다 (진행 중이던 작업이 지운 기록을 다시 쓰지 못하게)
   async flush() {                                   // 즉시 저장
     clearTimeout(store._t); store._t = null;
+    await store.ready;
     if (store.locked) return;
     const orders = store.dirty ? { [K.orders]: state.orders } : {};
     store.dirty = false;
