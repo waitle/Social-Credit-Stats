@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -273,3 +275,31 @@ func TestReportKeyKeepsWholeCharacters(t *testing.T) {
 		t.Fatalf("clean: %q", got)
 	}
 }
+
+// 본문을 다 읽지 않고 거절하면 보내던 쪽은 응답 대신 연결 끊김을 본다. 실제 연결로 확인한다.
+func TestRejectedUploadGetsResponse(t *testing.T) {
+	_, h := testApp(t, 15)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for i, want := range []int{413, 429} { // 업로드 1번의 비용이 10이라 두 번째는 요청 제한에 걸린다
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const size = 32 << 20
+		fmt.Fprintf(conn, "PUT /v1/backup/%s HTTP/1.1\r\nHost: x\r\nX-Write-Token: %s\r\nContent-Length: %d\r\n\r\n",
+			strings.Repeat("ab", 32), strings.Repeat("cd", 32), size)
+		if _, err := io.CopyN(conn, zeros{}, size); err != nil {
+			t.Fatalf("upload %d: %v", i, err)
+		}
+		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("upload %d: want %d, got %v %v", i, want, res, err)
+		}
+		conn.Close()
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }

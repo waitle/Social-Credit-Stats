@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"errors"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -12,9 +13,12 @@ import (
 	"time"
 )
 
-// middleware: 패닉 복구 → CORS/보안 헤더 → IP별 요청 제한
+// middleware: 패닉 복구 → CORS/보안 헤더 → IP별 요청 제한 → 남은 본문 비우기
 func (a *App) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 본문을 남긴 채 거절하면(413, 429 등) 서버가 연결을 끊어, 보내던 쪽은 응답을 못 보고 연결 오류만 본다.
+		// 저장하지 않고 버리며, 걸리는 시간은 서버의 ReadTimeout 이 제한한다.
+		defer func() { _, _ = io.Copy(io.Discard, r.Body) }()
 		defer func() {
 			if v := recover(); v != nil {
 				log.Printf("panic %s %s: %v", r.Method, r.URL.Path, v)
