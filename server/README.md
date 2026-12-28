@@ -54,7 +54,7 @@ docker run -d -p 8080:8080 -v aes-data:/data -e ADMIN_TOKEN=change-me aes-server
 | `ADMIN_TOKEN` | (없음) | `/v1/stats` 접근 토큰. 비우면 통계 API 비활성 |
 | `MAX_BACKUP_MB` | `8` | 백업 최대 크기 |
 | `RATE_PER_MIN` | `120` | IP별 분당 요청 수 |
-| `TRUST_PROXY` | (없음) | `1`이면 `X-Forwarded-For`로 IP 판단 (리버스 프록시 뒤에서) |
+| `TRUST_PROXY` | (없음) | `1`이면 `X-Forwarded-For`의 마지막 값(바로 앞 프록시가 붙인 주소)으로 IP 판단 (리버스 프록시 뒤에서) |
 
 HTTPS는 앞단의 리버스 프록시(Caddy, nginx 등)나 클라우드 로드밸런서에서 처리하세요.
 

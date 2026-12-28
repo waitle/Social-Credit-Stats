@@ -47,11 +47,12 @@ func (a *App) middleware(next http.Handler) http.Handler {
 	})
 }
 
+// clientIP: 프록시 뒤에서는 X-Forwarded-For 의 마지막 값(바로 앞 프록시가 붙인 주소)만 믿는다. 앞쪽 값은 클라이언트가 지어낼 수 있다.
 func (a *App) clientIP(r *http.Request) string {
 	if a.opt.trustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			return strings.TrimSpace(first)
+		xff := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		if last := strings.TrimSpace(xff[len(xff)-1]); last != "" {
+			return last
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

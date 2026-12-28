@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -236,5 +237,33 @@ func TestBackupKeepsOwnerWhenStorageFails(t *testing.T) {
 	}
 	if r := do(h, "PUT", "/v1/backup/"+id, body, owner); r.Code/100 != 2 {
 		t.Fatalf("owner retry: %d", r.Code)
+	}
+}
+
+func TestClientIPBehindProxy(t *testing.T) {
+	app, h := testApp(t, 5)
+	app.opt.trustProxy = true
+	get := func(xff ...string) int {
+		req := httptest.NewRequest("GET", "/v1/config", nil)
+		req.Header["X-Forwarded-For"] = xff
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	ok := 0
+	for i := range 10 { // 클라이언트가 앞에 가짜 주소를 붙여도 프록시가 끝에 붙인 주소로 센다
+		fake := fmt.Sprintf("10.0.0.%d", i)
+		if get(fake+", 203.0.113.7") == 200 {
+			ok++
+		}
+		if get(fake, "203.0.113.7") == 200 {
+			ok++
+		}
+	}
+	if ok != 5 {
+		t.Fatalf("spoofed X-Forwarded-For allowed %d (want 5)", ok)
+	}
+	if get("203.0.113.8") != 200 {
+		t.Fatal("another client must have its own limit")
 	}
 }
